@@ -358,6 +358,34 @@
       "when": 1795102567779,
       "tag": "0050_ambiguous_trish_tilby",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795278206123,
+      "tag": "0051_bizarre_war_machine",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795280310828,
+      "tag": "0052_rare_thunderbolts",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795280315367,
+      "tag": "0053_continuation_gap_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795341175047,
+      "tag": "0054_illegal_jasper_sitwell",
+      "breakpoints": true
     }
   ]
 }

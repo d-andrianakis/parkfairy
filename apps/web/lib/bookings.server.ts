@@ -2,6 +2,7 @@ import 'server-only';
 
 import {
   type Booking,
+  type BookingExtension,
   type BookingList,
   createClient,
   createConfig,
@@ -11,6 +12,7 @@ import {
   getListingBookings,
   getMyBooking,
   getMyBookings,
+  getMyExtensionOptions,
   getMyFavourites,
   getMyReminders,
   getMyVehicles,
@@ -60,6 +62,19 @@ export const loadBooking = cache(async (id: string): Promise<Loaded<Booking>> =>
     return response?.status === 404 ? 'not-found' : 'unavailable';
   } catch {
     return 'unavailable';
+  }
+});
+
+/**
+ * What a stay under way may be extended by (5A.5), or null when it can't be asked or the stay isn't one
+ * that can be: the page then offers nothing, and says nothing, rather than an error for an extra.
+ */
+export const loadExtension = cache(async (id: string): Promise<BookingExtension | null> => {
+  try {
+    const { data } = await getMyExtensionOptions({ ...(await asVisitor()), path: { id } });
+    return data ?? null;
+  } catch {
+    return null;
   }
 });
 

@@ -1,10 +1,10 @@
-import type { Booking, BookingList } from '@parkfairy/contracts';
+import type { Booking, BookingExtension, BookingList } from '@parkfairy/contracts';
 import { expectNoAxeViolations } from '@parkfairy/ui/testing/axe';
 import { screen, within } from '@testing-library/react';
 import { notFound } from 'next/navigation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadBooking, loadBookings, loadVehicles } from '@/lib/bookings.server';
+import { loadBooking, loadBookings, loadExtension, loadVehicles } from '@/lib/bookings.server';
 import { requireSession } from '@/lib/session';
 import { renderWithProviders } from '@/test/render';
 
@@ -14,6 +14,7 @@ import BookingsPage from './page';
 vi.mock('@/lib/bookings.server', () => ({
   loadBooking: vi.fn(),
   loadBookings: vi.fn(),
+  loadExtension: vi.fn(() => Promise.resolve(null)),
   loadVehicles: vi.fn(() => Promise.resolve([])),
 }));
 vi.mock('@/lib/session', () => ({ requireSession: vi.fn(() => Promise.resolve()) }));
@@ -45,6 +46,11 @@ const booking = (overrides: Partial<Booking> = {}): Booking => ({
   id: ID,
   arrivalInstructions: null,
   arrivalInstructionsFrom: null,
+  occupied: null,
+  canReportOccupied: false,
+  canExtend: false,
+  extension: null,
+  continues: null,
   reference: 'K7M4-Q2ZD',
   status: 'held',
   listing: {
@@ -332,6 +338,252 @@ describe('a booking’s page', () => {
       searchParams: Promise.resolve({}),
     });
     expect(metadata.title).toBe('Your booking');
+  });
+});
+
+describe('a booking’s page: someone is in my space (5A.4)', () => {
+  const underWay = (overrides: Partial<Booking> = {}) =>
+    confirmed({
+      start: '2020-01-01T08:00:00.000Z',
+      end: '2099-12-10T10:00:00.000Z',
+      refundIfCancelled: null,
+      canReportOccupied: true,
+      ...overrides,
+    });
+
+  it('offers the report while it can be made, with its hint, and not otherwise', async () => {
+    const { container } = await showBooking(underWay());
+    expect(screen.getByRole('button', { name: 'Someone is in my space' })).toBeVisible();
+    expect(document.body).toHaveTextContent('up to 60 minutes after your stay starts');
+    await expectNoAxeViolations(container);
+  });
+
+  it('offers nothing before the stay, or once it was said or the hour passed', async () => {
+    await showBooking(confirmed());
+    expect(
+      screen.queryByRole('button', { name: 'Someone is in my space' }),
+    ).not.toBeInTheDocument();
+  });
+
+  const moved = {
+    reportedAt: '2020-01-01T08:10:00.000Z',
+    outcome: 'moved' as const,
+    fromSpaceLabel: 'Α1',
+  };
+
+  it('says where the driver was moved from and to, the labels in the owner’s language', async () => {
+    await showBooking(underWay({ canReportOccupied: false, spaceLabel: 'Β2', occupied: moved }));
+    expect(document.body).toHaveTextContent(
+      /Space Α1 was occupied, so we moved you to space Β2 in the same parking\. The price hasn’t changed/,
+    );
+    expect(screen.getByText('Α1', { selector: 'p span' })).toHaveAttribute('lang', 'el');
+    expect(screen.getByText('Β2', { selector: 'p span' })).toHaveAttribute('lang', 'el');
+    expect(
+      screen.queryByRole('button', { name: 'Someone is in my space' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('announces a move just made, once, with the focus', async () => {
+    await showBooking(
+      underWay({ canReportOccupied: false, spaceLabel: 'Β2', occupied: moved }),
+      'occupied',
+    );
+    const heading = screen.getByRole('heading', { name: 'You’ve been moved to another space' });
+    expect(heading).toBeVisible();
+    // After the page's own heading, so the headings read in order.
+    expect(screen.getAllByRole('heading')[0]).toHaveTextContent('Your booking');
+  });
+
+  it('says a refund as what it was, not as the owner cancelling, with where the money goes', async () => {
+    await showBooking(
+      confirmed({
+        status: 'cancelled',
+        cancelledBy: 'owner',
+        cancelledAt: '2020-01-01T08:10:00.000Z',
+        refund: { amountMinor: 400, currency: 'EUR' },
+        refundIfCancelled: null,
+        payment: 'succeeded',
+        occupied: { ...moved, outcome: 'refunded' },
+      }),
+      'occupied',
+    );
+    expect(
+      screen.getByRole('heading', { name: 'No space was free: booking cancelled and refunded' }),
+    ).toBeVisible();
+    expect(document.body).toHaveTextContent(
+      /Space Α1 was occupied and no other space was free, so this booking was cancelled\. You get the full €4\.00 back/,
+    );
+    expect(screen.queryByText(/The owner had to cancel/)).not.toBeInTheDocument();
+    expect(screen.getByText(/back to the card you paid with/)).toBeVisible();
+  });
+
+  it('says the notice for a `done` that matches nothing reported', async () => {
+    await showBooking(confirmed(), 'occupied');
+    expect(screen.queryByRole('heading', { name: /moved|refunded/ })).not.toBeInTheDocument();
+  });
+
+  it('puts what happened inside the notice, after its heading, once', async () => {
+    await showBooking(
+      underWay({ canReportOccupied: false, spaceLabel: 'Β2', occupied: moved }),
+      'occupied',
+    );
+    const notice = screen.getByRole('heading', { name: 'You’ve been moved to another space' })
+      .parentElement as HTMLElement;
+    expect(notice).toHaveTextContent(/Space Α1 was occupied, so we moved you to space Β2/);
+    expect(screen.getAllByText(/was occupied, so we moved you/)).toHaveLength(1);
+  });
+
+  it('says a refund in Greek, with the amount where the sentence wants it', async () => {
+    await showBooking(
+      confirmed({
+        status: 'cancelled',
+        cancelledBy: 'owner',
+        cancelledAt: '2020-01-01T08:10:00.000Z',
+        refund: { amountMinor: 400, currency: 'EUR' },
+        refundIfCancelled: null,
+        occupied: { ...moved, outcome: 'refunded' },
+      }),
+      'occupied',
+      'el',
+    );
+    expect(
+      screen.getByRole('heading', {
+        name: 'Δεν υπήρχε ελεύθερη θέση: η κράτηση ακυρώθηκε και σας επιστρέφεται το ποσό',
+      }),
+    ).toBeVisible();
+    expect(document.body).toHaveTextContent(/θα σας επιστραφεί ολόκληρο το ποσό, 4,00/i);
+  });
+
+  it('falls back to the whole price if a refunded booking lacks its refund', async () => {
+    await showBooking(
+      confirmed({
+        status: 'cancelled',
+        cancelledBy: 'owner',
+        cancelledAt: '2020-01-01T08:10:00.000Z',
+        refund: null,
+        refundIfCancelled: null,
+        occupied: { ...moved, outcome: 'refunded' },
+      }),
+    );
+    expect(document.body).toHaveTextContent(/You get the full €4\.00 back/);
+  });
+
+  it('speaks Greek', async () => {
+    await showBooking(
+      underWay({ canReportOccupied: false, spaceLabel: 'Β2', occupied: moved }),
+      undefined,
+      'el',
+    );
+    expect(document.body).toHaveTextContent(
+      /Η θέση Α1 ήταν κατειλημμένη, γι’ αυτό σας μεταφέραμε στη θέση Β2/,
+    );
+  });
+});
+
+describe('a booking’s page: extending a stay under way (5A.5)', () => {
+  const underWay = (overrides: Partial<Booking> = {}) =>
+    confirmed({
+      start: '2020-01-01T08:00:00.000Z',
+      end: '2099-12-10T10:00:00.000Z',
+      refundIfCancelled: null,
+      canExtend: true,
+      ...overrides,
+    });
+  const offered: BookingExtension = {
+    start: '2099-12-10T10:00:00.000Z',
+    options: [
+      {
+        minutes: 60,
+        end: '2099-12-10T11:00:00.000Z',
+        total: { amountMinor: 200, currency: 'EUR' as const },
+        unavailable: null,
+      },
+    ],
+  };
+
+  it('offers the extra time when the booking says it can be extended, reading what it costs', async () => {
+    vi.mocked(loadExtension).mockResolvedValue(offered);
+    const { container } = await showBooking(underWay());
+    expect(loadExtension).toHaveBeenCalledWith(ID);
+    expect(screen.getByRole('heading', { name: 'Need more time?' })).toBeVisible();
+    expect(screen.getByRole('radio', { name: /Until 1:00 PM/ })).toBeChecked();
+    await expectNoAxeViolations(container);
+  });
+
+  it('asks about nothing, and offers nothing, for a stay that can’t be extended', async () => {
+    await showBooking(confirmed());
+    expect(loadExtension).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Need more time?' })).not.toBeInTheDocument();
+  });
+
+  it('offers nothing, with no error, when the options can’t be read', async () => {
+    vi.mocked(loadExtension).mockResolvedValue(null);
+    await showBooking(underWay());
+    expect(screen.queryByRole('heading', { name: 'Need more time?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
+  });
+
+  it('says which booking carries a stay on, linked, and when it ends', async () => {
+    await showBooking(
+      confirmed({
+        canExtend: false,
+        extension: {
+          id: 'c0c0c0c0-0000-4000-8000-000000000001',
+          reference: 'P4RK-F41R',
+          status: 'confirmed',
+          end: '2099-12-10T11:00:00.000Z',
+        },
+      }),
+    );
+    expect(document.body).toHaveTextContent(
+      'This stay was extended: booking P4RK-F41R, until 1:00 PM.',
+    );
+    expect(screen.getByRole('link', { name: 'booking P4RK-F41R' })).toHaveAttribute(
+      'href',
+      '/en/bookings/c0c0c0c0-0000-4000-8000-000000000001',
+    );
+  });
+
+  it('says an extension still waiting to be paid for is waiting', async () => {
+    await showBooking(
+      confirmed({
+        extension: {
+          id: 'c0c0c0c0-0000-4000-8000-000000000001',
+          reference: 'P4RK-F41R',
+          status: 'held',
+          end: '2099-12-10T11:00:00.000Z',
+        },
+      }),
+    );
+    expect(document.body).toHaveTextContent('An extension is waiting to be completed');
+  });
+
+  it('tells an extension what it carries on from, and starts its form with that car', async () => {
+    const { container } = await showBooking(
+      booking({
+        continues: {
+          id: 'a0a0a0a0-0000-4000-8000-000000000009',
+          reference: 'K7M4-Q2ZD',
+          vehiclePlate: 'IKB1234',
+        },
+      }),
+    );
+    expect(document.body).toHaveTextContent(
+      'This extends booking K7M4-Q2ZD. It starts where that stay ends',
+    );
+    expect(screen.getByRole('link', { name: 'booking K7M4-Q2ZD' })).toHaveAttribute(
+      'href',
+      '/en/bookings/a0a0a0a0-0000-4000-8000-000000000009',
+    );
+    // The car of the stay it extends, before the driver is asked to type it.
+    expect(screen.getByRole('textbox', { name: 'Number plate' })).toHaveValue('IKB1234');
+    await expectNoAxeViolations(container);
+  });
+
+  it('says it in Greek', async () => {
+    vi.mocked(loadExtension).mockResolvedValue(offered);
+    await showBooking(underWay(), undefined, 'el');
+    expect(screen.getByRole('heading', { name: 'Χρειάζεστε περισσότερο χρόνο;' })).toBeVisible();
   });
 });
 

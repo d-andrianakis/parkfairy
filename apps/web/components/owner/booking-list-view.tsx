@@ -241,7 +241,35 @@ export function BookingListView({
                       </span>,
                     ],
                     [t('total'), money(booking.total)],
-                    ...(booking.state === 'cancelled' && booking.cancelledBy
+                    // A driver who found their space taken: which space, and what was done (5A.4).
+                    ...(booking.occupied
+                      ? ([
+                          [
+                            t('occupiedSpace'),
+                            <span
+                              key="occupiedSpace"
+                              lang={booking.listing.contentLocale}
+                              className="font-mono"
+                            >
+                              <PlaceWords
+                                text={booking.occupied.fromSpaceLabel}
+                                lang={booking.listing.contentLocale}
+                              />
+                            </span>,
+                          ],
+                          [
+                            t('occupiedOutcome'),
+                            booking.occupied.outcome === 'moved'
+                              ? t('occupiedMoved')
+                              : t('occupiedRefunded'),
+                          ],
+                        ] as [string, ReactNode][])
+                      : []),
+                    // "The listing's team or our support" would be wrong for a refund the driver's own
+                    // report caused: the outcome above says it.
+                    ...(booking.state === 'cancelled' &&
+                    booking.cancelledBy &&
+                    booking.occupied?.outcome !== 'refunded'
                       ? ([[t('cancelledBy'), t(`by.${booking.cancelledBy}`)]] as [
                           string,
                           ReactNode,

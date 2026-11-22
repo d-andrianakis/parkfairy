@@ -9,9 +9,14 @@ import {
 import {
   addDays,
   ARRIVAL_INSTRUCTIONS_HOURS_AFTER,
+  BLOCKING_STATUSES,
   type Booking,
   type BookingCancelInput,
   type BookingConfirmInput,
+  type BookingContinues,
+  type BookingExtendInput,
+  type BookingExtension,
+  type BookingExtensionLink,
   type BookingHoldInput,
   type BookingList,
   type BookingListQuery,
@@ -22,7 +27,10 @@ import {
   BookingSchema,
   type BookingsCursor,
   bookingsCursor,
+  canExtendStay,
+  canReportOccupied,
   type CheckoutKind,
+  EXTENSION_MINUTES,
   HOLD_MAX_EXTENSIONS,
   HOLD_MINUTES,
   type Locale,
@@ -30,6 +38,8 @@ import {
   type Money,
   NAME_MAX_LENGTH,
   normalizeVehiclePlate,
+  OCCUPIED_CLAIMS_DAYS,
+  OCCUPIED_REFUNDS_PER_DRIVER,
   type OwnerBookingsQuery,
   type OwnerListingBookings,
   OwnerListingBookingsSchema,
@@ -52,12 +62,28 @@ import {
   schema,
 } from '@parkfairy/database';
 import { PaymentProviderError, type PaymentsGateway, type PaymentState } from '@parkfairy/payments';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  type AnyColumn,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { DB } from '../database/database.module.js';
 import { conflict, listingNotFound } from '../owner/owner.errors.js';
+import { takenSpaceIds } from '../parking/availability.js';
 import { type ListingRules, listingRulesIn, type Reader, utcDay } from '../parking/listing-data.js';
 import { isOpenThroughout } from '../parking/opening-hours.js';
 import { NO_PRICE_RULES, quoteStayMinor } from '../parking/pricing.js';
@@ -91,6 +117,13 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
  * fill the owner's inbox; past this the bookings still show on the owner's page.
  */
 export const OWNER_EMAILS_PER_DRIVER_DAY = 6;
+
+/**
+ * A driver who found their space taken: how many free spaces one round tries, and how many rounds
+ * (each reading what is free again) before the booking is refunded instead.
+ */
+const OCCUPIED_TRIES = 5;
+const OCCUPIED_ROUNDS = 4;
 
 /** What a booking shows of its listing. */
 const listingInfo = {
@@ -130,6 +163,12 @@ function notFound(
   code: 'LISTING_NOT_FOUND' | 'SPACE_NOT_FOUND' | 'BOOKING_NOT_FOUND' | 'VEHICLE_NOT_FOUND',
 ) {
   return new NotFoundException({ statusCode: 404, error: 'Not Found', message: 'Not Found', code });
+}
+
+/** Postgres ended this transaction to break a deadlock (40P01), through Drizzle's wrapper or not. */
+function deadlocked(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: string } }).cause ?? (error as { code?: string });
+  return cause.code === '40P01';
 }
 
 /** A Postgres error by code and constraint, through Drizzle's wrapper. */
@@ -192,11 +231,23 @@ function arrivalOf(
   };
 }
 
+/** What one booking's page also needs: the booking that carries it on, and the one it carries on from. */
+interface ViewExtras {
+  extension: BookingExtensionLink | null;
+  continues: BookingContinues | null;
+}
+
 /**
  * The booking as its driver reads it; `now` decides what cancelling would give back, `checkout`
  * how a hold becomes a booking here (paying, or the stand-in press of #33).
  */
-function viewOf(row: BookingRow, info: ListingInfo, now: Date, checkout: CheckoutKind): Booking {
+function viewOf(
+  row: BookingRow,
+  info: ListingInfo,
+  now: Date,
+  checkout: CheckoutKind,
+  extras?: ViewExtras,
+): Booking {
   const cancellable = row.status === 'confirmed' && row.startsAt > now;
   return BookingSchema.parse({
     id: row.id,
@@ -232,6 +283,20 @@ function viewOf(row: BookingRow, info: ListingInfo, now: Date, checkout: Checkou
     checkout,
     payment: row.paymentStatus,
     ...arrivalOf(row, info, now),
+    occupied:
+      row.occupiedReportedAt && row.occupiedOutcome && row.occupiedFromSpaceLabel
+        ? {
+            reportedAt: row.occupiedReportedAt.toISOString(),
+            outcome: row.occupiedOutcome,
+            fromSpaceLabel: row.occupiedFromSpaceLabel,
+          }
+        : null,
+    canReportOccupied: canReportOccupied(row, now),
+    // Known only where the page asked (`extrasOf`): a list says no, as it never offers it.
+    canExtend:
+      extras !== undefined && canExtendStay(row, now) && extras.extension?.status !== 'confirmed',
+    extension: extras?.extension ?? null,
+    continues: extras?.continues ?? null,
   });
 }
 
@@ -264,6 +329,9 @@ function outboxBooking(row: BookingRow, info: ListingInfo): OutboxBooking {
     currency: row.currency,
     ...(row.refundMinor === null ? {} : { refundMinor: row.refundMinor }),
     ...(row.cancelledBy === null ? {} : { cancelledBy: row.cancelledBy }),
+    ...(row.occupiedOutcome === null || row.occupiedFromSpaceLabel === null
+      ? {}
+      : { occupiedOutcome: row.occupiedOutcome, occupiedSpaceLabel: row.occupiedFromSpaceLabel }),
   };
 }
 
@@ -351,8 +419,60 @@ export class BookingsService {
     @Inject(PAYMENTS) private readonly payments: PaymentsGateway | null,
   ) {}
 
-  private view(row: BookingRow, info: ListingInfo, now = new Date()): Booking {
-    return viewOf(row, info, now, this.payments ? 'payment' : 'confirm');
+  private view(row: BookingRow, info: ListingInfo, now = new Date(), extras?: ViewExtras): Booking {
+    return viewOf(row, info, now, this.payments ? 'payment' : 'confirm', extras);
+  }
+
+  /**
+   * The live booking that carries this one on (a hold counts while it runs), and the one it carries on
+   * from, for a booking's own page (5A.5). Two small reads on indexes the continuation already has.
+   */
+  private async extrasOf(db: Reader, row: BookingRow, now = new Date()): Promise<ViewExtras> {
+    const [[next], [parent]] = await Promise.all([
+      // Only a booking that stands is carried on.
+      row.status !== 'confirmed'
+        ? Promise.resolve([])
+        : db
+            .select({
+              id: booking.id,
+              reference: booking.reference,
+              status: booking.status,
+              endsAt: booking.endsAt,
+              holdExpiresAt: booking.holdExpiresAt,
+            })
+            .from(booking)
+            .where(
+              and(
+                eq(booking.continuesBookingId, row.id),
+                inArray(booking.status, [...BLOCKING_STATUSES]),
+              ),
+            )
+            .limit(1),
+      row.continuesBookingId
+        ? db
+            .select({
+              id: booking.id,
+              reference: booking.reference,
+              vehiclePlate: booking.vehiclePlate,
+            })
+            .from(booking)
+            .where(eq(booking.id, row.continuesBookingId))
+            .limit(1)
+        : Promise.resolve([]),
+    ]);
+    // A hold that ran out and isn't swept yet is no extension.
+    const live = next && !(next.status === 'held' && next.holdExpiresAt <= now) ? next : null;
+    return {
+      extension: live
+        ? {
+            id: live.id,
+            reference: live.reference,
+            status: live.status,
+            end: live.endsAt.toISOString(),
+          }
+        : null,
+      continues: parent ?? null,
+    };
   }
 
   /** Holds work where the driver pays (Stripe), or on a local run without it (#33, #47). */
@@ -378,6 +498,7 @@ export class BookingsService {
         // Two presses at once: the other's hold is committed now, so the next try lets it go.
         // 40 random bits make a repeated reference next to impossible, and as cheap to survive.
         const retry =
+          deadlocked(error) ||
           violates(error, '23505', 'bookings_one_hold_per_user_idx') ||
           violates(error, '23505', 'bookings_reference_unique');
         if (tries < 3 && retry) continue;
@@ -552,7 +673,19 @@ export class BookingsService {
     userId: string,
     input: BookingConfirmInput,
     spaceId: string | null,
+    continues: string | null = null,
   ): Promise<{ vehiclePlate: string; vehicleId: string | null }> {
+    // An extension (5A.5) is for the car already parked: the stay it carries on from says which, and
+    // the body is not asked (the owner would otherwise see one car arrive and another extend).
+    if (continues) {
+      const [parent] = await tx
+        .select({ vehiclePlate: booking.vehiclePlate, vehicleId: booking.vehicleId })
+        .from(booking)
+        .where(and(eq(booking.id, continues), eq(booking.userId, userId)));
+      if (parent?.vehiclePlate) {
+        return { vehiclePlate: parent.vehiclePlate, vehicleId: parent.vehicleId };
+      }
+    }
     if (input.vehicleId !== undefined) {
       if (!spaceId) throw conflict('SPACE_TAKEN');
       const saved = await savedVehicleFor(tx, userId, input.vehicleId, spaceId);
@@ -576,7 +709,13 @@ export class BookingsService {
         const { row, current } = await this.lockHold(tx, userId, id);
         if (current.status === 'confirmed') return this.view(current, row);
         const now = new Date();
-        const car = await this.carFor(tx, userId, input, current.spaceId);
+        const car = await this.carFor(
+          tx,
+          userId,
+          input,
+          current.spaceId,
+          current.continuesBookingId,
+        );
         const [confirmed] = await tx
           .update(booking)
           .set({ status: 'confirmed', ...car, confirmedAt: now })
@@ -612,7 +751,10 @@ export class BookingsService {
   }
 
   /** The listing's owners this driver may still email today (L3), every one of them (#53). */
-  private async ownersHearing<Kind extends 'booking-received' | 'booking-cancelled-by-driver'>(
+  private async ownersHearing<
+    Kind extends
+      'booking-received' | 'booking-cancelled-by-driver' | 'booking-space-occupied-reported',
+  >(
     tx: Transaction,
     driverId: string,
     locationId: string,
@@ -639,7 +781,7 @@ export class BookingsService {
       const { current } = await this.lockHold(tx, userId, id);
       // Booked already: nothing is left to pay.
       if (current.status === 'confirmed') throw conflict('BOOKING_NOT_ACTIVE');
-      const car = await this.carFor(tx, userId, input, current.spaceId);
+      const car = await this.carFor(tx, userId, input, current.spaceId, current.continuesBookingId);
       // Paying takes minutes (a card typed, a bank's check): a hold with less than half its time
       // left is kept for a full HOLD_MINUTES again, as one of its extensions (decision #37), so
       // the time limit doesn't fall in the middle of paying (WCAG 2.2.1).
@@ -845,13 +987,24 @@ export class BookingsService {
         state.receivedMinor === current.totalMinor &&
         state.refundedMinor === 0 &&
         state.currency === current.currency &&
-        // A stay begun or over can't be booked now: a late payment for it goes back.
-        current.startsAt > now &&
+        // A stay begun or over can't be booked now: a late payment for it goes back. An extension
+        // (5A.5) is the exception while time is left in it: its start is where the driver's stay
+        // ends, which can pass while they pay, and the driver is parked in the space all the while.
+        (current.startsAt > now || (current.continuesBookingId !== null && current.endsAt > now)) &&
         row.status === 'published' &&
         current.spaceId !== null &&
         locked.activeSpaceId !== null &&
         current.vehiclePlate !== null;
-      if (bookable && (await this.isOpen(tx, row, current))) {
+      // An extension whose stay was called off meanwhile is an orphan, not a booking: it goes back.
+      const parentStands =
+        current.continuesBookingId === null ||
+        (
+          await tx
+            .select({ id: booking.id })
+            .from(booking)
+            .where(and(eq(booking.id, current.continuesBookingId), eq(booking.status, 'confirmed')))
+        ).length > 0;
+      if (bookable && parentStands && (await this.isOpen(tx, row, current))) {
         try {
           // A savepoint: a clash rolls back this update alone, and the refund is recorded below.
           const confirmed = await tx.transaction(async (point) => {
@@ -1027,6 +1180,219 @@ export class BookingsService {
   }
 
   /**
+   * "Someone is in my space" (5A.4, #88). From the moment the stay starts until
+   * `OCCUPIED_REPORT_MINUTES` later, once to a booking, the driver says a car is in their space and is
+   * moved to another free space in the same listing, one their vehicle fits; with none, the booking is
+   * called off and refunded in full. They keep the price they paid. Each owner is told (the earlier
+   * driver is theirs to report as an overstay, 5.2c4) and so is the driver.
+   *
+   * The listing's lock first, `FOR SHARE` as a hold takes it, so the owner can't remove a space or
+   * close the hours while a driver is being moved; then the booking's. The free spaces are those the
+   * stay doesn't meet (the same predicate as search), and the exclusion constraint has the last word:
+   * a space taken between the read and the update is skipped, not failed.
+   */
+  async reportOccupied(userId: string, id: string): Promise<Booking> {
+    if (!UUID.test(id)) throw notFound('BOOKING_NOT_FOUND');
+    const { view, owed } = await this.db.transaction(async (tx) => {
+      const [info] = await tx
+        .select({ ...listingInfo, id: listing.id })
+        .from(listing)
+        .where(
+          eq(
+            listing.id,
+            sql`(select ${booking.locationId} from ${booking} where ${booking.id} = ${id} and ${booking.userId} = ${userId})`,
+          ),
+        )
+        .for('share');
+      if (!info) throw notFound('BOOKING_NOT_FOUND');
+      const [current] = await tx
+        .select()
+        .from(booking)
+        .where(and(eq(booking.id, id), eq(booking.userId, userId)))
+        .for('update');
+      if (!current) throw notFound('BOOKING_NOT_FOUND');
+      if (current.occupiedReportedAt) throw conflict('OCCUPIED_REPORTED');
+      if (current.status !== 'confirmed') throw conflict('BOOKING_NOT_ACTIVE');
+      const now = new Date();
+      if (!canReportOccupied(current, now)) throw conflict('OCCUPIED_OUT_OF_WINDOW');
+
+      // A stay another extends would be split by moving it (5A.5): support's.
+      const [continued] = await tx
+        .select({ id: booking.id })
+        .from(booking)
+        .where(
+          and(
+            eq(booking.continuesBookingId, id),
+            inArray(booking.status, [...BLOCKING_STATUSES]),
+            sql`(${booking.status} <> 'held' or ${booking.holdExpiresAt} > now())`,
+          ),
+        )
+        .limit(1);
+      if (continued) throw conflict('OCCUPIED_NEEDS_SUPPORT');
+
+      const moved = await this.moveToFreeSpace(tx, current, now);
+      let result: BookingRow;
+      let owed: BookingRow | null = null;
+      if (moved) {
+        result = moved;
+      } else {
+        // A payment the bank is disputing isn't refunded by us as well (#82): support settles it.
+        const held = await tx.execute<{ held: boolean }>(
+          sql`select exists (${heldByDispute}) as held from ${booking} b where b.id = ${id}`,
+        );
+        if (held.rows[0]?.held === true) throw conflict('OCCUPIED_NEEDS_SUPPORT');
+        // The claim can't be checked: a driver refunded for it more than a couple of times lately is
+        // looked at by a person, not by a button (security review of 5A.4).
+        const since = new Date(now.getTime() - OCCUPIED_CLAIMS_DAYS * DAY_MS);
+        const [claims] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(booking)
+          .where(
+            and(
+              eq(booking.userId, userId),
+              eq(booking.occupiedOutcome, 'refunded'),
+              gt(booking.occupiedReportedAt, since),
+            ),
+          );
+        if ((claims?.count ?? 0) >= OCCUPIED_REFUNDS_PER_DRIVER) {
+          throw conflict('OCCUPIED_NEEDS_SUPPORT');
+        }
+        const [cancelled] = await tx
+          .update(booking)
+          .set({
+            status: 'cancelled',
+            cancelledAt: now,
+            // The booking's own record of who: the owners' side, as for a call-off by staff. What it
+            // was is in the occupied columns, which the pages and emails say first.
+            cancelledBy: 'owner',
+            refundMinor: current.totalMinor,
+            refundStatus: owesRefund(current, current.totalMinor),
+            occupiedReportedAt: now,
+            occupiedOutcome: 'refunded',
+            occupiedFromSpaceLabel: current.spaceLabel,
+            occupiedFromSpaceId: current.spaceId,
+          })
+          .where(eq(booking.id, id))
+          .returning();
+        if (!cancelled) throw notFound('BOOKING_NOT_FOUND');
+        result = cancelled;
+        owed = cancelled;
+      }
+      // The owners under the same daily cap as a driver's other emails to them (L3): a claim counts one.
+      await this.queueEmails(
+        tx,
+        result,
+        info,
+        [
+          { kind: 'booking-space-occupied', userId, to: 'driver' },
+          ...(await this.ownersHearing(
+            tx,
+            userId,
+            current.locationId,
+            'booking-space-occupied-reported',
+          )),
+        ],
+        'occupied',
+      );
+      return { view: this.view(result, info, now), owed };
+    });
+    await this.sendCancelRefund(owed);
+    return view;
+  }
+
+  /**
+   * Puts a booking that found its space taken in another free space of the listing that its vehicle
+   * fits, in the caller's transaction, or says there is none (null). Each try is its own savepoint,
+   * so a space another driver takes between the read and the update fails that try only.
+   */
+  private async moveToFreeSpace(
+    tx: Transaction,
+    current: BookingRow,
+    now: Date,
+  ): Promise<BookingRow | null> {
+    const stay = { start: current.startsAt, end: current.endsAt };
+    const [car] = current.vehicleId
+      ? await tx
+          .select({
+            heightCm: vehicles.heightCm,
+            lengthCm: vehicles.lengthCm,
+            widthCm: vehicles.widthCm,
+          })
+          .from(vehicles)
+          .where(eq(vehicles.id, current.vehicleId))
+      : [];
+    // The vehicle's fit, in SQL and before the limit (the same reading as `vehicleFitsSpace`: a space
+    // with no stated limit takes anything, and a vehicle with no stated size is never refused), so a
+    // garage whose first spaces are too small still finds the one that fits.
+    const fits = (limit: AnyColumn, size: number | null | undefined) =>
+      size === null || size === undefined ? undefined : or(isNull(limit), gte(limit, size));
+    const fitting = and(
+      fits(space.maxHeightCm, car?.heightCm),
+      fits(space.maxLengthCm, car?.lengthCm),
+      fits(space.maxWidthCm, car?.widthCm),
+    );
+    // Reports made at once in one garage all read the same first spaces, and the later ones lose them
+    // to the earlier: each round reads again what is still free, so they spread out and a driver is
+    // refunded only when a round finds nothing, not when the first few were taken meanwhile.
+    for (let round = 0; round < OCCUPIED_ROUNDS; round++) {
+      const free = await tx
+        .select({ id: space.id, label: space.label })
+        .from(space)
+        .where(
+          and(
+            eq(space.locationId, current.locationId),
+            sql`${space.isActive}`,
+            current.spaceId ? ne(space.id, current.spaceId) : undefined,
+            fitting,
+            sql`${space.id} not in (${takenSpaceIds(sql`${current.locationId}`, stay, sql`${current.gapMinutes}`)})`,
+            // Not one another driver found a car in during these hours: it shows free once they have
+            // been moved out of it, but the car is still there.
+            sql`${space.id} not in (select b.occupied_from_space_id from ${booking} b
+              where b.location_id = ${current.locationId} and b.occupied_from_space_id is not null
+                and b.starts_at < ${new Date(stay.end.getTime() + current.gapMinutes * MINUTE_MS).toISOString()}::timestamptz
+                and b.blocked_until > ${stay.start.toISOString()}::timestamptz)`,
+          ),
+        )
+        // In an order of this booking's own, not by name: reports made at once in one garage would all
+        // reach for the same first space and wait on one another's transactions, one after the other.
+        .orderBy(sql`md5(${current.id}::text || ${space.id}::text)`, asc(space.id))
+        .limit(OCCUPIED_TRIES);
+      if (free.length === 0) return null;
+      for (const candidate of free) {
+        try {
+          return await tx.transaction(async (savepoint) => {
+            // A hold that ran out but wasn't swept yet still counts to the constraint: let it go first.
+            await savepoint.execute(sql`update ${booking} set status = 'expired', updated_at = now()
+              where id in (select id from ${booking} where space_id = ${candidate.id} and status = 'held'
+                and hold_expires_at <= now() for update skip locked)`);
+            const [updated] = await savepoint
+              .update(booking)
+              .set({
+                spaceId: candidate.id,
+                spaceLabel: candidate.label,
+                occupiedReportedAt: now,
+                occupiedOutcome: 'moved',
+                occupiedFromSpaceLabel: current.spaceLabel,
+                occupiedFromSpaceId: current.spaceId,
+              })
+              .where(eq(booking.id, current.id))
+              .returning();
+            if (!updated) throw notFound('BOOKING_NOT_FOUND');
+            return updated;
+          });
+        } catch (error) {
+          // Another driver's move to the same space: the constraint refuses one of them, or, when each
+          // sees the other's pending row, Postgres ends one as a deadlock (the savepoint is gone
+          // either way). Both mean this space is taken: try the next.
+          const lost = violates(error, '23P01', 'bookings_space_no_overlap') || deadlocked(error);
+          if (!lost) throw error;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * A cancellation's refund, recorded `owed` with the cancel and asked of Stripe once that has
    * committed, never under the booking's lock. The cancellation stands either way: a failure
    * leaves the refund owed, and the worker sends it (Stripe's idempotency key makes it the same
@@ -1064,7 +1430,244 @@ export class BookingsService {
       .innerJoin(listing, eq(listing.id, booking.locationId))
       .where(and(eq(booking.id, id), eq(booking.userId, userId)));
     if (!row) throw notFound('BOOKING_NOT_FOUND');
-    return this.view(row.booking, row.info);
+    const now = new Date();
+    return this.view(row.booking, row.info, now, await this.extrasOf(this.db, row.booking, now));
+  }
+
+  /**
+   * What the driver may extend a stay under way by, and what each costs (5A.5): the extra time is priced
+   * as a stay of its own from where the stay ends. An option is unavailable when the space is booked
+   * right after (the owner's gap counted) or the parking is closed by then. Read only: nothing is held.
+   */
+  async extensionOptions(userId: string, id: string): Promise<BookingExtension> {
+    this.assertBooking();
+    if (!UUID.test(id)) throw notFound('BOOKING_NOT_FOUND');
+    const [row] = await this.db
+      .select({ ...bookableColumns, current: booking })
+      .from(booking)
+      .innerJoin(listing, eq(listing.id, booking.locationId))
+      .leftJoin(profile, eq(profile.id, listing.ownerId))
+      .where(and(eq(booking.id, id), eq(booking.userId, userId)));
+    if (!row) throw notFound('BOOKING_NOT_FOUND');
+    const { current } = row;
+    const now = new Date();
+    if (!canExtendStay(current, now)) throw conflict('EXTENSION_NOT_ALLOWED');
+    if (row.status !== 'published' || row.hourlyRateMinor === null)
+      throw conflict('LISTING_CLOSED');
+    const [spot] = current.spaceId
+      ? await this.db
+          .select({ id: space.id, ownRate: space.hourlyRateMinor })
+          .from(space)
+          .where(and(eq(space.id, current.spaceId), sql`${space.isActive}`))
+      : [];
+    if (!spot) throw conflict('EXTENSION_NOT_ALLOWED');
+    const [standing] = await this.db
+      .select({ id: booking.id })
+      .from(booking)
+      .where(and(eq(booking.continuesBookingId, current.id), eq(booking.status, 'confirmed')))
+      .limit(1);
+    if (standing) throw conflict('EXTENSION_EXISTS');
+    const start = current.endsAt;
+    const longest = new Date(start.getTime() + Math.max(...EXTENSION_MINUTES) * MINUTE_MS);
+    const [rules, [following]] = await Promise.all([
+      listingRulesIn(this.db, row.id, addDays(utcDay(start), -1), addDays(utcDay(longest), 1), {
+        prices: true,
+      }),
+      // The next stay on the space after this one (not its own extension, whose hold the driver may
+      // simply be choosing again): where the extra time must stop, a gap short of it.
+      this.db
+        .select({ startsAt: sql<Date | null>`min(${booking.startsAt})` })
+        .from(booking)
+        .where(
+          and(
+            eq(booking.spaceId, spot.id),
+            ne(booking.id, current.id),
+            or(isNull(booking.continuesBookingId), ne(booking.continuesBookingId, current.id)),
+            inArray(booking.status, [...BLOCKING_STATUSES]),
+            sql`(${booking.status} <> 'held' or ${booking.holdExpiresAt} > now())`,
+            gte(booking.startsAt, start),
+            // Only what the longest option could meet, so the exclusion constraint's GiST index finds
+            // it, rather than every booking the space ever had.
+            sql`tstzrange(${booking.startsAt}, ${booking.blockedUntil}, '[)') && tstzrange(${start.toISOString()}::timestamptz, ${new Date(longest.getTime() + row.bookingGapMinutes * MINUTE_MS).toISOString()}::timestamptz, '[)')`,
+          ),
+        ),
+    ]);
+    const next = following?.startsAt ? new Date(following.startsAt) : null;
+    return {
+      start: start.toISOString(),
+      options: EXTENSION_MINUTES.map((minutes) => {
+        const end = new Date(start.getTime() + minutes * MINUTE_MS);
+        const closed = !isOpenThroughout(rules.periods, start, end, row.timeZone, rules.exceptions);
+        const taken =
+          next !== null && end.getTime() + row.bookingGapMinutes * MINUTE_MS > next.getTime();
+        return {
+          minutes,
+          end: end.toISOString(),
+          total: money(
+            quoteStayMinor({
+              rates: {
+                hourlyRateMinor: row.hourlyRateMinor ?? 0,
+                dailyMaxMinor: row.dailyMaxMinor,
+              },
+              rules: rules.prices ?? NO_PRICE_RULES,
+              spaceRateMinor: spot.ownRate,
+              start,
+              end,
+              timeZone: row.timeZone,
+            }),
+            row.currency ?? 'EUR',
+          ),
+          unavailable: closed ? ('closed' as const) : taken ? ('taken' as const) : null,
+        };
+      }),
+    };
+  }
+
+  /**
+   * Starts extending a stay under way (5A.5): holds the space for the extra time, from where the stay
+   * ends, for the same driver and car, as a booking that carries on from this one. It is then paid for
+   * and confirmed like any hold. The parent is found from the driver's own booking and never named by
+   * the client; what carries on from a booking that is not theirs is the same 404 as none. A hold the
+   * driver already has on an extension is let go for the new choice (one hold at a time, as always).
+   */
+  async startExtension(
+    userId: string,
+    id: string,
+    { minutes }: BookingExtendInput,
+  ): Promise<Booking> {
+    this.assertBooking();
+    if (!UUID.test(id)) throw notFound('BOOKING_NOT_FOUND');
+    for (let tries = 1; ; tries++) {
+      try {
+        return await this.db.transaction((tx) => this.extendIn(tx, userId, id, minutes));
+      } catch (error) {
+        if (violates(error, '23P01', 'bookings_space_no_overlap')) throw conflict('SPACE_TAKEN');
+        // Two presses at once: the other's hold is in now, so the next try lets it go. Or a deadlock:
+        // the gap triggers lock a parent after its continuation, which a sweep or a payment does in
+        // the other order from here; Postgres ends one, and trying again is all it takes.
+        const retry =
+          deadlocked(error) ||
+          violates(error, '23505', 'bookings_one_hold_per_user_idx') ||
+          violates(error, '23505', 'bookings_continues_idx') ||
+          violates(error, '23505', 'bookings_reference_unique');
+        if (tries < 3 && retry) continue;
+        throw error;
+      }
+    }
+  }
+
+  private async extendIn(
+    tx: Transaction,
+    userId: string,
+    id: string,
+    minutes: number,
+  ): Promise<Booking> {
+    // The listing's lock first, found through the driver's own booking, then the booking's.
+    const [row] = await tx
+      .select({ ...bookableColumns, payable: sql<boolean>`${payableListing}` })
+      .from(listing)
+      .leftJoin(profile, eq(profile.id, listing.ownerId))
+      .where(
+        eq(
+          listing.id,
+          sql`(select ${booking.locationId} from ${booking} where ${booking.id} = ${id} and ${booking.userId} = ${userId})`,
+        ),
+      )
+      .for('share', { of: listing });
+    if (!row) throw notFound('BOOKING_NOT_FOUND');
+    // The driver's live extension first, then the stay: the order the gap triggers take them in
+    // (a continuation's change locks its parent after it), so this can't wait on them in a circle.
+    await tx
+      .select({ id: booking.id })
+      .from(booking)
+      .where(
+        and(
+          eq(booking.continuesBookingId, id),
+          eq(booking.userId, userId),
+          inArray(booking.status, [...BLOCKING_STATUSES]),
+        ),
+      )
+      .for('update');
+    const [parent] = await tx
+      .select()
+      .from(booking)
+      .where(and(eq(booking.id, id), eq(booking.userId, userId)))
+      .for('update');
+    if (!parent) throw notFound('BOOKING_NOT_FOUND');
+    const now = new Date();
+    if (!canExtendStay(parent, now)) throw conflict('EXTENSION_NOT_ALLOWED');
+    if (row.status !== 'published' || row.hourlyRateMinor === null)
+      throw conflict('LISTING_CLOSED');
+    if (this.payments && !row.payable) throw conflict('BOOKING_UNAVAILABLE');
+    const [spot] = parent.spaceId
+      ? await tx
+          .select({ id: space.id, label: space.label, ownRate: space.hourlyRateMinor })
+          .from(space)
+          .where(and(eq(space.id, parent.spaceId), sql`${space.isActive}`))
+      : [];
+    if (!spot) throw conflict('SPACE_TAKEN');
+    const [live] = await tx
+      .select({ status: booking.status })
+      .from(booking)
+      .where(
+        and(
+          eq(booking.continuesBookingId, parent.id),
+          inArray(booking.status, [...BLOCKING_STATUSES]),
+        ),
+      )
+      .limit(1);
+    // Confirmed already: extended, and the extension is the page to extend from.
+    if (live?.status === 'confirmed') throw conflict('EXTENSION_EXISTS');
+    const stay = {
+      start: parent.endsAt,
+      end: new Date(parent.endsAt.getTime() + minutes * MINUTE_MS),
+    };
+    const { prices } = await this.assertOpen(tx, row, stay, { prices: true });
+    // Lets go of the driver's other holds, an earlier choice of this extension among them (the stay's
+    // gap comes back with it, by the trigger, and the new row waives it again).
+    await clearForHold(tx, userId, spot.id);
+    const [created] = await tx
+      .insert(booking)
+      .values({
+        reference: newBookingReference(),
+        userId,
+        locationId: parent.locationId,
+        spaceId: spot.id,
+        spaceLabel: spot.label,
+        continuesBookingId: parent.id,
+        vehicleId: parent.vehicleId,
+        // What the driver was shown and agreed to for the stay it carries on from.
+        listingName: parent.listingName,
+        listingAddress: parent.listingAddress,
+        listingLocale: parent.listingLocale,
+        startsAt: stay.start,
+        endsAt: stay.end,
+        gapMinutes: row.bookingGapMinutes,
+        blockedUntil: new Date(stay.end.getTime() + row.bookingGapMinutes * MINUTE_MS),
+        status: 'held',
+        holdExpiresAt: sql`now() + make_interval(mins => ${HOLD_MINUTES})`,
+        totalMinor: quoteStayMinor({
+          rates: { hourlyRateMinor: row.hourlyRateMinor, dailyMaxMinor: row.dailyMaxMinor },
+          rules: prices ?? NO_PRICE_RULES,
+          spaceRateMinor: spot.ownRate,
+          start: stay.start,
+          end: stay.end,
+          timeZone: row.timeZone,
+        }),
+        currency: row.currency,
+        cancellationPolicy: parent.cancellationPolicy,
+        commissionBps: sql`(select ${settings.commissionBps} from ${settings})`,
+      })
+      .returning();
+    if (!created) throw new Error('Extension not inserted');
+    return this.view(created, row, now, {
+      extension: null,
+      continues: {
+        id: parent.id,
+        reference: parent.reference,
+        vehiclePlate: parent.vehiclePlate,
+      },
+    });
   }
 
   /**
@@ -1552,7 +2155,8 @@ export class BookingsService {
       .select({
         userId: profile.userId,
         events: sql<number>`(count(*) filter (where ${booking.confirmedAt} > ${since})
-          + count(*) filter (where ${booking.cancelledBy} = 'driver' and ${booking.cancelledAt} > ${since}))::int`,
+          + count(*) filter (where ${booking.cancelledBy} = 'driver' and ${booking.cancelledAt} > ${since})
+          + count(*) filter (where ${booking.occupiedReportedAt} > ${since}))::int`,
       })
       .from(booking)
       .innerJoin(owners, eq(owners.locationId, booking.locationId))
@@ -1563,7 +2167,7 @@ export class BookingsService {
           inArray(profile.userId, ownerUserIds),
           // Only rows with an event in the window (a cancellation comes after its confirmation),
           // so neither a long history nor a week of holds is read under the locks.
-          sql`coalesce(${booking.cancelledAt}, ${booking.confirmedAt}) > ${since}`,
+          sql`coalesce(${booking.occupiedReportedAt}, ${booking.cancelledAt}, ${booking.confirmedAt}) > ${since}`,
         ),
       )
       .groupBy(profile.userId);
@@ -1591,7 +2195,7 @@ export class BookingsService {
     row: BookingRow,
     info: ListingInfo,
     emails: { kind: OutboxKind; userId: string; to: 'driver' | 'owner' }[],
-    event: 'confirmed' | 'cancelled' | 'refunded' = row.status === 'cancelled'
+    event: 'confirmed' | 'cancelled' | 'refunded' | 'occupied' = row.status === 'cancelled'
       ? 'cancelled'
       : 'confirmed',
   ) {

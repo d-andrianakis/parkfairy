@@ -170,6 +170,32 @@ export type ParkingListingDetail = {
   bookingOpen: boolean;
 };
 
+export type ExtensionUnavailable = 'taken' | 'closed';
+
+export type ExtensionOption = {
+  minutes: number;
+  end: string;
+  total: Money;
+  unavailable: ExtensionUnavailable | null;
+};
+
+export type BookingExtension = {
+  start: string;
+  options: Array<ExtensionOption>;
+};
+
+export type BookingExtendInput = {
+  minutes: number;
+};
+
+export type OccupiedOutcome = 'moved' | 'refunded';
+
+export type OccupiedReport = {
+  reportedAt: string;
+  outcome: OccupiedOutcome;
+  fromSpaceLabel: string;
+};
+
 export type CheckoutKind = 'payment' | 'confirm';
 
 export type PaymentStatus =
@@ -224,6 +250,19 @@ export type BookingListing = {
   timeZone: string;
 };
 
+export type BookingExtensionLink = {
+  id: string;
+  reference: string;
+  status: BookingStatus;
+  end: string;
+};
+
+export type BookingContinues = {
+  id: string;
+  reference: string;
+  vehiclePlate: string | null;
+};
+
 export type Booking = {
   id: string;
   reference: string;
@@ -251,6 +290,11 @@ export type Booking = {
     contentLocale: Locale;
   } | null;
   arrivalInstructionsFrom: string | null;
+  occupied: OccupiedReport | null;
+  canReportOccupied: boolean;
+  canExtend: boolean;
+  extension: BookingExtensionLink | null;
+  continues: BookingContinues | null;
 };
 
 export type BookingListQuery = {
@@ -1304,6 +1348,7 @@ export type OwnerBookingListItem = {
   state: OwnerBookingState;
   cancelledBy: BookingCanceller | null;
   cancelledAt: string | null;
+  occupied: OccupiedReport | null;
   overstay: OwnerOverstay | null;
   canReportOverstay: boolean;
 };
@@ -3259,6 +3304,80 @@ export type ExtendMyHoldResponses = {
 };
 
 export type ExtendMyHoldResponse = ExtendMyHoldResponses[keyof ExtendMyHoldResponses];
+
+export type GetMyExtensionOptionsData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/v1/bookings/{id}/extension';
+};
+
+export type GetMyExtensionOptionsErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type GetMyExtensionOptionsError =
+  GetMyExtensionOptionsErrors[keyof GetMyExtensionOptionsErrors];
+
+export type GetMyExtensionOptionsResponses = {
+  200: BookingExtension;
+};
+
+export type GetMyExtensionOptionsResponse =
+  GetMyExtensionOptionsResponses[keyof GetMyExtensionOptionsResponses];
+
+export type ExtendMyStayData = {
+  body: BookingExtendInput;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/v1/bookings/{id}/extension';
+};
+
+export type ExtendMyStayErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type ExtendMyStayError = ExtendMyStayErrors[keyof ExtendMyStayErrors];
+
+export type ExtendMyStayResponses = {
+  201: Booking;
+};
+
+export type ExtendMyStayResponse = ExtendMyStayResponses[keyof ExtendMyStayResponses];
+
+export type ReportMySpaceOccupiedData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/v1/bookings/{id}/occupied';
+};
+
+export type ReportMySpaceOccupiedErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type ReportMySpaceOccupiedError =
+  ReportMySpaceOccupiedErrors[keyof ReportMySpaceOccupiedErrors];
+
+export type ReportMySpaceOccupiedResponses = {
+  200: Booking;
+};
+
+export type ReportMySpaceOccupiedResponse =
+  ReportMySpaceOccupiedResponses[keyof ReportMySpaceOccupiedResponses];
 
 export type CancelMyBookingData = {
   body?: BookingCancelInput;

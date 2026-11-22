@@ -73,6 +73,11 @@ const confirmed = (overrides: Partial<Booking> = {}): Booking => ({
   payment: null,
   arrivalInstructions: null,
   arrivalInstructionsFrom: null,
+  occupied: null,
+  canReportOccupied: false,
+  canExtend: false,
+  extension: null,
+  continues: null,
   ...overrides,
 });
 const show = async (found: Awaited<ReturnType<typeof loadBooking>>, locale: 'en' | 'el' = 'en') => {

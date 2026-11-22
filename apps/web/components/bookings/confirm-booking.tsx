@@ -65,6 +65,7 @@ export function ConfirmBooking({
   payment = null,
   vehicles: savedVehicles = [],
   initialVehicleId = null,
+  initialPlate = null,
 }: {
   id: string;
   chooseAgainHref: string;
@@ -78,6 +79,8 @@ export function ConfirmBooking({
   vehicles?: Pick<SavedVehicle, 'id' | 'plate' | 'name'>[];
   /** The vehicle the space was held for, offered first (null: the first saved one). */
   initialVehicleId?: string | null;
+  /** The plate to start with, where the booking carries on from one whose car is known (5A.5). */
+  initialPlate?: string | null;
 }) {
   const t = useTranslations('Booking');
   const validation = useValidationMessage();
@@ -125,9 +128,10 @@ export function ConfirmBooking({
   // is the one place the plate lives (it is read when sent), unless something is typed already.
   useEffect(() => {
     const field = plateRef.current;
-    const remembered = recallPlate();
-    if (field && remembered && !field.value) field.value = remembered;
-  }, [choice]);
+    // The car of the stay this one extends, before one remembered from another hold.
+    const preset = initialPlate ?? recallPlate();
+    if (field && preset && !field.value) field.value = preset;
+  }, [choice, initialPlate]);
 
   async function confirm(event: FormEvent) {
     event.preventDefault();

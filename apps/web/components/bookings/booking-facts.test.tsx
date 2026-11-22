@@ -37,6 +37,11 @@ const booking = (overrides: Partial<Booking> = {}): Booking => ({
   payment: 'succeeded',
   arrivalInstructions: null,
   arrivalInstructionsFrom: null,
+  occupied: null,
+  canReportOccupied: false,
+  canExtend: false,
+  extension: null,
+  continues: null,
   ...overrides,
 });
 

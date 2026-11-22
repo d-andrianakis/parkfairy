@@ -1897,12 +1897,92 @@ only (#46).
         the calendar's text is a `greek ? … : …` in the API (a third language would get English);
         `QrCode` ignores forced-colors and its quiet zone is 2 modules (scanners like 4); the pass page's first-visit
         budget; an unsubscribe line in the reminder email's footer; the ending-soon email end to end
-- [ ] **5A.4 "Someone is in my space" (M):** relocate within the listing or refund in full (#88); owner
-      email linking to the existing overstay report
-- [ ] **5A.5 Extend a stay in progress (L, money):** continuation bookings; the parent waives its gap
-      with a new `gap_waived` flag (`bookings_gap_check` must allow it). **`continues_booking_id` is
-      never accepted from a client**: the service derives it from a parent that the session's driver
-      owns (security review of 5A.0, L3), or the unique index becomes an existence oracle
+- [~] **5A.4 "Someone is in my space" (M, 2026-11-21):** from the start of a stay and for an hour, once to a
+  booking, the driver says a car is in their space (`POST /bookings/:id/occupied`) and is moved to another free
+  space of the listing that their saved vehicle fits, at the price they paid; with none free the booking is
+  called off and refunded in full (#88). Owners get an email naming the occupied space, linking to the past
+  bookings where an overrun is reported (5.2c4); the driver gets one too; the owner's list shows what was
+  found and what was done. Migration 0051 (`occupied_*` columns on `bookings`, two new email kinds)
+  - [x] **Implemented** behind the API's authorization rules (the session's own booking only; anything else is the
+        same 404)
+  - [x] **Unit tests:** contracts (`occupied.test.ts`: the window, a stay that is over, an extension), email
+        (both languages, the three kinds), web (`report-occupied.test.tsx`, the booking page, the owner list);
+        integration (`occupied.integration.test.ts`, 41: who and when, the free-space rules, vehicles, the gap,
+        lapsed holds, 200+ spaces, eight reports at once, a paid refund through the fake gateway (asked once,
+        left owed when Stripe refuses, recorded when it answers), disputes, the claims limit, every owner emailed
+        and capped, the constraint's rejections). Deliberate breaks of the window, the vehicle fit, the dispute
+        check and the occupied-space exclusion were each caught
+  - [x] **Smoke test:** `space-occupied.smoke.ts` (moved, then refunded; the question in Greek at 320 px; the
+        owner's list; a stranger gets 404), the cross-site write in `security.smoke.ts`
+  - [x] **Security** review: no high. Fixed: the window ended with the stay, extensions excluded, owner emails
+        under the daily cap, a driver refunded twice in 90 days goes to support. Open: the claim can't be
+        checked (a one-space listing always refunds; memory.md), spaces a car was found in still show free to
+        search and holds
+  - [x] **Performance** review: nothing above medium (3.6 ms for a 400-space garage in 2M bookings). Fixed:
+        the vehicle's fit before the limit, rounds that read again under contention (a burst no longer
+        refunds anyone while spaces are free). Open: migration 0051 on a big `bookings` table
+  - [x] **Accessibility** review: nothing serious. Fixed: a status region while it works, no retry button after
+        an answer that can't change, a label that promises no one outcome, the outcome said in the focused notice
+  - [x] **i18n** review: fixed the Greek of the refund heading, the owner email's terms, the hint and errors
+  - [x] **Test review:** fixed the paid path, the 200-space limit, the constraint (which a NULL got past: now
+        tested), the retry under contention (and the deadlock it found), the co-owner email, the owner's refund
+        list. Left: the exhausted retry has no deterministic test; a worker render test per new kind
+  - [x] **Contracts & docs:** OpenAPI and client regenerated, migration 0051 reviewed, memory.md
+  - [x] **The gate** (2026-11-21): `format:check`, `lint`, `typecheck`, `build`, `db:migrate`, `db:generate` (no
+        changes), `api:generate` (stable), `pnpm test` (all green) and `test:smoke` (312 passed, 4 skipped)
+  - [ ] Manual NVDA and VoiceOver: the question and "Finding you a space…"; the notice heading after the page
+        comes back; the outcome sentence in Greek with a multi-word label
+  - [ ] Native speaker: `Booking.occupied*`, `BookingErrors.OCCUPIED_*`, `Owner.bookingList.occupied*`, the `el`
+        kinds `booking-space-moved`, `booking-space-refunded`, `booking-space-occupied-reported` in
+        `packages/email/src/booking-emails.ts`. Questions: «Κάποιος είναι στη θέση μου» or «Η θέση μου είναι
+        πιασμένη»; «κατειλημμένη» or «πιασμένη»; «Σας μεταφέραμε» or «Σας αλλάξαμε θέση»; «ο ιδιοκτήτης
+        ενημερώθηκε» when it may be a team
+- [~] **5A.5 Extend a stay in progress (L, money, 2026-11-22):** on a stay under way the booking page offers 30, 60, 120
+  or 240 more minutes, each priced as a stay of its own from where the stay ends, or why not (the space is booked right
+  after, the owner's gap counted; the parking closes). Choosing holds the extra time on the same space as a booking that
+  carries on from the stay (`continues_booking_id`, never taken from a client), for the same car, paid for and
+  confirmed like any hold, with its own payment, owners' shares and transfer. While a live extension stands the stay's
+  own gap is waived (`gap_waived`), by triggers that give it back however the extension ends. `GET` and
+  `POST /bookings/:id/extension`; migrations 0052 (the column, the gap check) and 0053 (the triggers)
+  - [x] **Implemented** behind the API's authorization rules (the session's own booking; a stranger's, extended or
+        not, is the same 404)
+  - [x] **Unit tests:** contracts (`extensions.test.ts`), the migrations guard (the triggers' statuses held to
+        `BLOCKING_STATUSES`), web (`extend-stay.test.tsx`, the booking page); integration
+        (`extensions.integration.test.ts`, 29: who and when, prices, taken and closed, the hold, the waiver and its
+        return by release, sweep, driver's and owner's cancel, a chain of three, the gap check, a return that
+        can't happen, the car kept, the occupied report, overstays, both reminders at enqueue and at send time;
+        and five paying tests in `payments.integration.test.ts`: its own payment and shares, a payment after its
+        start, one after it is over, a refund through its own payment, an orphan's payment refunded)
+  - [x] **Smoke test:** `stay-extension.smoke.ts` (the offer in both languages at 320 px, choosing, the held booking with
+        the car filled in, confirming, the stay saying it was extended, the owner's two bookings, a stranger's 404s),
+        the cross-site write in `security.smoke.ts`
+  - [x] **Security** review: nothing above medium. Fixed: the lock order the triggers reverse (the extension locked
+        before the stay, and a deadlock retried, in holds too), the car of an extension taken from the stay, a late
+        payment for an extension whose stay was called off refunded, a released extension no longer blocking "someone
+        is in my space". Open: a restore the trigger swallows leaves no log
+  - [x] **Performance** review: one high, older than this slice but made real by it: deleting a booking scanned the
+        table for the self-reference (`continues_booking_id`, no action) because the only index on it was live-only;
+        the stale-hold sweep would have taken minutes at a million rows. Fixed by `bookings_continues_fk_idx`
+        (migration 0054). Also fixed: the next stay on the space read through the GiST index, no continuation read for
+        a booking that doesn't stand, one message provider for the first hour's two forms. Measured: triggers no
+        measurable cost, reminder sweeps under 1 ms at a million bookings. Open: no JS budget for a stay under way
+        (`performance.smoke.ts`), 0052's check rebuilt under the table lock (`NOT VALID` before a big table)
+  - [x] **Accessibility** review: nothing serious. Fixed: a status region while it works, the price and the reason in
+        each option's name, a message for an extension that is taken, the times read again after a refusal, the alert
+        beside the button, disabled options dimmed, the lead tied to the group
+  - [x] **i18n** review: fixed the listing's own zone for every time, the weekday past midnight, one message for the
+        option, the Greek of closing, holding, the hint and `EXTENSION_EXISTS`
+  - [x] **Test review:** the gaps listed fixed (the paid refund, the orphan, the oracle, a chain, the trigger's
+        swallowed case, the gap check, `reminderStillDue`, a positive control, the time-of-day tests now skip visibly,
+        GET once extended). Left: a deterministic race against the sweep, pricing across a clock change
+  - [x] **Contracts & docs:** OpenAPI and client regenerated, migrations 0052, 0053 and 0054 reviewed, memory.md
+  - [x] **The gate** (2026-11-22): `format:check`, `lint`, `typecheck`, `build`, `db:migrate`, `db:generate` (no
+        changes), `api:generate` (stable), `pnpm test` (all green) and `test:smoke` (313 passed, 4 skipped)
+  - [ ] Manual NVDA and VoiceOver: the options in browse and focus mode (disabled ones are skipped by Tab and arrows),
+        "Holding the time…", landing on the held extension
+  - [ ] Native speaker: `Booking.extend*`, `extendsNote`, `extendedBy`, `extendOption`, `extendTakenNow`,
+        `BookingErrors.EXTENSION_*`. Questions: «τις/τη {time}» before an hour of 01 or 13; «Παράταση» or «Επέκταση»;
+        «λεπτά ακόμη» for 120 and 240 minutes, or hours
 - [ ] **5A.6 Suggested pricing and the landing-page earnings estimator (M);** fixes the stale "Online
       booking is coming soon" copy
 - [ ] **5A.7 Calendar sync (L):** iCal export, per-space blocks, iCal import (SSRF-safe fetch)

@@ -7,6 +7,15 @@ import type { Database } from './client.js';
 const SWEEP_LIMIT = 200;
 
 /**
+ * No live booking carries on from this one (5A.5): "your parking ends soon" is false of a stay its
+ * driver has extended, and the extension has a reminder of its own. `bookings_continues_idx` serves it.
+ */
+const notExtended = sql`not exists (
+  select 1 from bookings x
+  where x.continues_booking_id = b.id and x.status in ('held', 'confirmed')
+)`;
+
+/**
  * Queues the drivers' reminders (5A.3): "starting soon" for a confirmed stay that begins within
  * BOOKING_REMINDER_MINUTES.starting, "ending soon" for one under way that ends within
  * `.ending`. Once each per booking (the dedupe key), only for a driver who kept the reminders on, and
@@ -60,15 +69,18 @@ export async function enqueueBookingReminders(db: Database): Promise<number> {
   const [soon, over] = await Promise.all([
     queue(
       'booking-starting-soon',
+      // Not an extension (5A.5): the driver is parked already, and the stay it carries on from is under way.
       sql`b.starts_at > now() and b.starts_at <= now() + make_interval(mins => ${starting})
-        and b.confirmed_at <= b.starts_at - make_interval(mins => ${starting})`,
+        and b.confirmed_at <= b.starts_at - make_interval(mins => ${starting})
+        and b.continues_booking_id is null`,
       'starts_at',
     ),
     queue(
       'booking-ending-soon',
       sql`b.starts_at <= now() and b.ends_at > now()
         and b.ends_at <= now() + make_interval(mins => ${ending})
-        and b.confirmed_at <= b.ends_at - make_interval(mins => ${ending})`,
+        and b.confirmed_at <= b.ends_at - make_interval(mins => ${ending})
+        and ${notExtended}`,
       'ends_at',
     ),
   ]);
@@ -90,7 +102,8 @@ export async function reminderStillDue(
   if (!bookingId) return false;
   const column = kind === 'booking-starting-soon' ? sql.raw('starts_at') : sql.raw('ends_at');
   const { rows } = await db.execute(
-    sql`select 1 from bookings where id = ${bookingId} and status = 'confirmed' and ${column} > now()`,
+    sql`select 1 from bookings b where b.id = ${bookingId} and b.status = 'confirmed' and b.${column} > now()
+      ${kind === 'booking-ending-soon' ? sql`and ${notExtended}` : sql``}`,
   );
   return rows.length > 0;
 }

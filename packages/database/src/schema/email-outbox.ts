@@ -24,9 +24,13 @@ export const OUTBOX_EMAIL_KINDS = [
   // To the driver, a reminder: shortly before the stay starts, and shortly before it ends (5A.3).
   'booking-starting-soon',
   'booking-ending-soon',
+  // To the driver who found a car in their space: moved to another, or refunded (5A.4).
+  'booking-space-occupied',
   // To the listing's owner.
   'booking-received',
   'booking-cancelled-by-driver',
+  // To each owner: a driver found a car in their space (5A.4).
+  'booking-space-occupied-reported',
   // To the primary owner, when a co-owner or a manager called a booking off (#69).
   'booking-cancelled-by-team',
   // To someone invited to own a listing (#56), who may have no account yet.
@@ -75,6 +79,9 @@ export interface OutboxBooking {
   cancelledBy?: 'driver' | 'owner';
   /** An owner-side cancellation by someone other than the primary: who, by role, never by name. */
   cancelledByRole?: 'co_owner' | 'manager';
+  /** Occupied-space emails (5A.4): which way it went, and the space that was taken. */
+  occupiedOutcome?: 'moved' | 'refunded';
+  occupiedSpaceLabel?: string;
 }
 
 /** What the templates may show. `listingName` is the owner's own text, about their own listing. */

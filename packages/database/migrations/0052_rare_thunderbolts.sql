@@ -1,0 +1,3 @@
+ALTER TABLE "bookings" DROP CONSTRAINT "bookings_gap_check";--> statement-breakpoint
+ALTER TABLE "bookings" ADD COLUMN "gap_waived" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_gap_check" CHECK ("bookings"."gap_minutes" in (0, 30, 60) and "bookings"."blocked_until" = "bookings"."ends_at" + make_interval(mins => case when "bookings"."gap_waived" then 0 else "bookings"."gap_minutes" end));

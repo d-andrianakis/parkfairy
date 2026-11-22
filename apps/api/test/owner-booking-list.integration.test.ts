@@ -275,6 +275,7 @@ describe('owner list of bookings (5.1)', () => {
         'end',
         'id',
         'listing',
+        'occupied',
         'overstay',
         'reference',
         'spaceLabel',

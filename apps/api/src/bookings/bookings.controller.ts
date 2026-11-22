@@ -32,6 +32,9 @@ import {
   BOOKING_LISTS,
   BookingCancelInputSchema,
   BookingConfirmInputSchema,
+  BookingExtendInputSchema,
+  type BookingExtension,
+  BookingExtensionSchema,
   BookingHoldInputSchema,
   type BookingList,
   BookingListQuerySchema,
@@ -193,6 +196,59 @@ export class BookingsController {
   @ApiConflictResponse({ schema: schemaRef(ErrorResponseSchema) })
   extendMyHold(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<Booking> {
     return this.bookings.extend(user.id, id);
+  }
+
+  /**
+   * What a stay under way may be extended by, and what each costs (5A.5). `EXTENSION_NOT_ALLOWED` when
+   * the stay isn't under way, `EXTENSION_EXISTS` once an extension is confirmed.
+   */
+  @Get(':id/extension')
+  @ApiOkResponse({ schema: schemaRef(BookingExtensionSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiConflictResponse({ schema: schemaRef(ErrorResponseSchema) })
+  getMyExtensionOptions(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ): Promise<BookingExtension> {
+    return this.bookings.extensionOptions(user.id, id);
+  }
+
+  /**
+   * Holds the space for the extra time after a stay under way (5A.5): a booking that carries on from
+   * this one, paid for and confirmed like any hold. The booking it carries on from is the caller's own,
+   * found here, never named in the body. `SPACE_TAKEN`, `LISTING_CLOSED`, `EXTENSION_NOT_ALLOWED`.
+   */
+  @Post(':id/extension')
+  @Throttle(HOLD_LIMIT)
+  @UseGuards(AccountThrottlerGuard)
+  @ApiBody({ schema: schemaRef(BookingExtendInputSchema) })
+  @ApiCreatedResponse({ schema: schemaRef(BookingSchema) })
+  @ApiBadRequestResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiConflictResponse({ schema: schemaRef(ErrorResponseSchema) })
+  extendMyStay(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<Booking> {
+    return this.bookings.startExtension(user.id, id, parseOrThrow(BookingExtendInputSchema, body));
+  }
+
+  /**
+   * "Someone is in my space" (5A.4, #88): once the stay has started and for an hour after, once to a
+   * booking. The driver is moved to another free space of the listing that their vehicle fits, or
+   * refunded in full when none is free; the owners are told. `OCCUPIED_OUT_OF_WINDOW`,
+   * `OCCUPIED_REPORTED` and `OCCUPIED_NEEDS_SUPPORT` are its own refusals.
+   */
+  @Post(':id/occupied')
+  @HttpCode(200)
+  @Throttle(HOLD_LIMIT)
+  @UseGuards(AccountThrottlerGuard)
+  @ApiOkResponse({ schema: schemaRef(BookingSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiConflictResponse({ schema: schemaRef(ErrorResponseSchema) })
+  reportMySpaceOccupied(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<Booking> {
+    return this.bookings.reportOccupied(user.id, id);
   }
 
   /**

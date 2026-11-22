@@ -176,6 +176,8 @@ test.describe('signed in', () => {
       ['/api/v1/bookings', { listing: 'syntagma-square-garage', spaceId: id, start: '', end: '' }],
       [`/api/v1/bookings/${id}/confirm`, { vehiclePlate: 'IKB1234' }],
       [`/api/v1/bookings/${id}/cancel`, {}],
+      [`/api/v1/bookings/${id}/occupied`, {}],
+      [`/api/v1/bookings/${id}/extension`, { minutes: 60 }],
       [`/api/v1/owner/listings/${id}/bookings/${id}/cancel`, {}],
       [`/api/v1/owner/listings/${id}/bookings/${id}/overstay`, { note: 'A grey Fiat.' }],
       // Paying, and setting up payouts (Phase 4).

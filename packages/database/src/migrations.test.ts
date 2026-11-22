@@ -67,6 +67,21 @@ describe('migration journal', () => {
     );
   });
 
+  // The triggers that waive and give back a parent's gap (5A.5) name the same statuses in their text.
+  it('keeps the gap triggers on BLOCKING_STATUSES', () => {
+    const sql = journal.entries
+      .map((entry) => readFileSync(join(migrationsFolder, `${entry.tag}.sql`), 'utf8'))
+      .filter((text) => text.includes('bookings_waive_parent_gap'))
+      .at(-1);
+    expect(sql).toBeDefined();
+    const lists = [...sql!.matchAll(/status\s+(?:NOT\s+)?IN\s*\(([^)]*)\)/gi)].map((match) =>
+      [...match[1]!.matchAll(/'([a-z_]+)'/g)].map((found) => found[1]!).sort(),
+    );
+    // The waiving trigger's and function's, the restoring trigger's (old and new) and its lookup.
+    expect(lists.length).toBeGreaterThanOrEqual(4);
+    for (const list of lists) expect(list).toEqual([...BLOCKING_STATUSES].sort());
+  });
+
   it('keeps a snapshot for every migration', () => {
     for (const entry of journal.entries) {
       const snapshot = join(

@@ -19,6 +19,8 @@ import {
   CURRENCIES,
   HOLD_MAX_EXTENSIONS,
   type Locale,
+  OCCUPIED_OUTCOMES,
+  type OccupiedOutcome,
   PAYMENT_STATUSES,
   type PaymentStatus,
   REFUND_STATUSES,
@@ -31,6 +33,7 @@ import {
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   char,
   check,
   index,
@@ -94,8 +97,18 @@ export const bookings = pgTable(
     endsAt: instant('ends_at').notNull(),
     /** The owner's gap when booked: a later change applies to later bookings. */
     gapMinutes: smallint('gap_minutes').notNull(),
-    /** `ends_at` plus the gap: until when the space stays taken. */
+    /**
+     * `ends_at` plus the gap: until when the space stays taken. Plus nothing when the gap is waived,
+     * which a live continuation does (5A.5): the gap comes once, after the last piece of a stay.
+     */
     blockedUntil: instant('blocked_until').notNull(),
+    /**
+     * The gap after this booking is waived because a live booking carries on from it, and the
+     * continuation's own gap does the owner's job. Set and cleared by triggers (0053), never by the
+     * service: a continuation that lapses, is let go or is called off gives the gap back, by whatever
+     * path it ends.
+     */
+    gapWaived: boolean('gap_waived').notNull().default(false),
     status: text('status').$type<BookingStatus>().notNull().default('held'),
     holdExpiresAt: instant('hold_expires_at').notNull(),
     /** Times the driver kept the hold for another HOLD_MINUTES (WCAG 2.2.1), up to the limit. */
@@ -158,6 +171,21 @@ export const bookings = pgTable(
      */
     moneyAttempts: integer('money_attempts').default(0).notNull(),
     moneyRetryAt: instant('money_retry_at'),
+    /**
+     * "Someone is in my space" (5A.4, #88): when the driver said so, what became of it, and the space
+     * they found taken (`space_label` is where they were put). Once to a booking: the report is an
+     * update that finds this null. All three or none; a refund is a cancelled booking.
+     */
+    occupiedReportedAt: instant('occupied_reported_at'),
+    occupiedOutcome: text('occupied_outcome').$type<OccupiedOutcome>(),
+    occupiedFromSpaceLabel: text('occupied_from_space_label'),
+    /**
+     * That space itself: kept out of a later move for any stay that overlaps this one, so a second
+     * driver isn't sent to a space a car is sitting in. Null once the owner removes the space.
+     */
+    occupiedFromSpaceId: uuid('occupied_from_space_id').references(() => parkingSpaces.id, {
+      onDelete: 'set null',
+    }),
     createdAt: instant('created_at').defaultNow().notNull(),
     updatedAt: instant('updated_at')
       .defaultNow()
@@ -200,6 +228,20 @@ export const bookings = pgTable(
       'bookings_continues_check',
       sql`${t.continuesBookingId} is null or ${t.continuesBookingId} <> ${t.id}`,
     ),
+    // What a move reads (5A.4): the spaces reported occupied in a listing, few, found by their stay.
+    index('bookings_occupied_space_idx')
+      .on(t.locationId, t.startsAt)
+      .where(sql`${t.occupiedFromSpaceId} is not null`),
+    // Removing a space sets this null; without it, a scan per space. The index above can't serve it.
+    index('bookings_occupied_from_space_idx')
+      .on(t.occupiedFromSpaceId)
+      .where(sql`${t.occupiedFromSpaceId} is not null`),
+    // What deleting a booking checks for the link above (no action, so Postgres asks for each row
+    // deleted whether one carries on from it, whatever its status): the live-only index below can't
+    // answer that, and the stale-hold sweep would scan the table per row (performance review 5A.5).
+    index('bookings_continues_fk_idx')
+      .on(t.continuesBookingId)
+      .where(sql`${t.continuesBookingId} is not null`),
     // Deleting an account that called bookings off sets this null: without it, a scan per account.
     index('bookings_cancelled_by_user_idx')
       .on(t.cancelledByUserId)
@@ -249,7 +291,7 @@ export const bookings = pgTable(
     check('bookings_period_check', sql`${t.startsAt} < ${t.endsAt}`),
     check(
       'bookings_gap_check',
-      sql`${t.gapMinutes} in (${sql.raw(BOOKING_GAPS.join(', '))}) and ${t.blockedUntil} = ${t.endsAt} + make_interval(mins => ${t.gapMinutes})`,
+      sql`${t.gapMinutes} in (${sql.raw(BOOKING_GAPS.join(', '))}) and ${t.blockedUntil} = ${t.endsAt} + make_interval(mins => case when ${t.gapWaived} then 0 else ${t.gapMinutes} end)`,
     ),
     check(
       'bookings_listing_locale_check',
@@ -293,6 +335,12 @@ export const bookings = pgTable(
     check(
       'bookings_transfer_check',
       sql`${t.transferStatus} is null or (${t.transferStatus} in (${sqlList(TRANSFER_STATUSES)}) and ${t.paymentStatus} = 'succeeded' and ${t.refundStatus} is distinct from 'owed' and ${t.transferMinor} is not null and ${t.commissionMinor} is not null and ${t.transferMinor} > 0 and ${t.commissionMinor} >= 0 and ${t.transferMinor} + ${t.commissionMinor} = ${t.totalMinor} - coalesce(${t.refundMinor}, 0) and (${t.transferStatus} = 'sent') = (${t.transferredAt} is not null))`,
+    ),
+    // A report of an occupied space is all three columns or none, and a refund ends the booking. Nulls
+    // stated: a CHECK passes on null.
+    check(
+      'bookings_occupied_check',
+      sql`case when ${t.occupiedReportedAt} is null then ${t.occupiedOutcome} is null and ${t.occupiedFromSpaceLabel} is null else ${t.occupiedOutcome} is not null and ${t.occupiedOutcome} in (${sqlList(OCCUPIED_OUTCOMES)}) and ${t.occupiedFromSpaceLabel} is not null and (${t.occupiedOutcome} = 'moved' or ${t.status} = 'cancelled') end`,
     ),
     check('bookings_money_attempts_check', sql`${t.moneyAttempts} >= 0`),
     // A payment's state and its PaymentIntent come together.

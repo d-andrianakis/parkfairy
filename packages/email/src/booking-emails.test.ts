@@ -43,14 +43,97 @@ describe('renderBookingEmail', () => {
         ? `/${locale}/owner/listings/${booking.listingId}/owners`
         : kind === 'dispute-owners-bear'
           ? `/${locale}/owner/earnings`
-          : kind.startsWith('booking-cancelled-by') ||
-              kind === 'booking-received' ||
-              kind === 'dispute-parkfairy-bears'
-            ? `/${locale}/owner/listings/${booking.listingId}/bookings`
-            : // The reminder before a stay opens its pass (5A.3).
-              `/${locale}/bookings/${booking.id}${kind === 'booking-starting-soon' ? '/pass' : ''}`;
+          : kind === 'booking-space-occupied-reported'
+            ? // Where an overrun is reported (5.2c4): the stays that are over, of this listing.
+              `/${locale}/owner/bookings?status=past&listing=${booking.listingId}`
+            : kind.startsWith('booking-cancelled-by') ||
+                kind === 'booking-received' ||
+                kind === 'dispute-parkfairy-bears'
+              ? `/${locale}/owner/listings/${booking.listingId}/bookings`
+              : // The reminder before a stay opens its pass (5A.3).
+                `/${locale}/bookings/${booking.id}${kind === 'booking-starting-soon' ? '/pass' : ''}`;
     expect(email.text).toContain(`https://parkfairy.example${path}`);
-    expect(email.html).toContain(`href="https://parkfairy.example${path}"`);
+    // An `&` in a link is written `&amp;` in the HTML, as a browser reads it back.
+    expect(email.html).toContain(
+      `href="https://parkfairy.example${path.replaceAll('&', '&amp;')}"`,
+    );
+  });
+
+  describe('someone is in my space (5A.4)', () => {
+    const moved = {
+      ...booking,
+      spaceLabel: 'B2',
+      occupiedOutcome: 'moved',
+      occupiedSpaceLabel: 'A1',
+    } as const;
+    const refunded = {
+      ...booking,
+      occupiedOutcome: 'refunded',
+      occupiedSpaceLabel: 'A1',
+      refundMinor: 1250,
+      cancelledBy: 'owner',
+    } as const;
+
+    it.each(OWNER_EMAIL_LOCALES)(
+      '%s tells a moved driver their new space, at the same price',
+      (locale) => {
+        const email = renderBookingEmail({
+          ...base,
+          locale,
+          kind: 'booking-space-occupied',
+          booking: moved,
+        });
+        expect(email.text).toContain('B2');
+        expect(email.text).not.toMatch(/A1/);
+        expect(email.html).toContain(locale === 'en' ? 'been moved' : 'μεταφέραμε');
+        // Nothing comes back, so no refund row.
+        expect(email.text).not.toContain(BOOKING_EMAIL_COPY[locale].labels.refund);
+        expect(email.subject).toContain('K7M4-Q2ZD');
+      },
+    );
+
+    it.each(OWNER_EMAIL_LOCALES)(
+      '%s tells a refunded driver the whole amount is coming back',
+      (locale) => {
+        const email = renderBookingEmail({
+          ...base,
+          locale,
+          kind: 'booking-space-occupied',
+          booking: refunded,
+        });
+        expect(email.text).toContain(BOOKING_EMAIL_COPY[locale].labels.refund);
+        expect(email.text).toMatch(/12[.,]50/);
+        // Not the owner-cancelled email, which would say the owner did it.
+        expect(email.text).not.toMatch(/owner cancelled|had to cancel|ιδιοκτήτης ακύρωσε/i);
+      },
+    );
+
+    it.each(OWNER_EMAIL_LOCALES)(
+      '%s tells owners which space was occupied, not where the driver went',
+      (locale) => {
+        const email = renderBookingEmail({
+          ...base,
+          locale,
+          kind: 'booking-space-occupied-reported',
+          booking: moved,
+        });
+        expect(email.text).toContain('A1');
+        expect(email.text).not.toContain('B2');
+        expect(email.html).toContain(
+          `href="https://parkfairy.example/${locale}/owner/bookings?status=past&amp;listing=${booking.listingId}"`,
+        );
+      },
+    );
+
+    it('carries no plate and no name', () => {
+      const email = renderBookingEmail({
+        ...base,
+        locale: 'en',
+        kind: 'booking-space-occupied-reported',
+        booking: moved,
+      });
+      expect(JSON.stringify(email)).not.toMatch(/IKB|plate/i);
+    });
   });
 
   it('tells owners support called a booking off, the driver refunded, and that no share comes of it', () => {

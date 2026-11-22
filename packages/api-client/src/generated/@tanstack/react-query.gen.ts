@@ -28,6 +28,7 @@ import {
   downloadAdminProof,
   downloadListingProof,
   extendMyHold,
+  extendMyStay,
   favouriteListing,
   findPlaces,
   forgetMyVehicle,
@@ -52,6 +53,7 @@ import {
   getMyBooking,
   getMyBookingCalendar,
   getMyBookings,
+  getMyExtensionOptions,
   getMyFavourites,
   getMyReminders,
   getMyVehicles,
@@ -81,6 +83,7 @@ import {
   removeListingManager,
   removeListingOwner,
   reorderListingPhotos,
+  reportMySpaceOccupied,
   reportOverstay,
   requestAdminListingChanges,
   resolveAdminOverstay,
@@ -166,6 +169,9 @@ import type {
   ExtendMyHoldData,
   ExtendMyHoldError,
   ExtendMyHoldResponse,
+  ExtendMyStayData,
+  ExtendMyStayError,
+  ExtendMyStayResponse,
   FavouriteListingData,
   FavouriteListingError,
   FavouriteListingResponse,
@@ -236,6 +242,9 @@ import type {
   GetMyBookingsData,
   GetMyBookingsError,
   GetMyBookingsResponse,
+  GetMyExtensionOptionsData,
+  GetMyExtensionOptionsError,
+  GetMyExtensionOptionsResponse,
   GetMyFavouritesData,
   GetMyFavouritesError,
   GetMyFavouritesResponse,
@@ -320,6 +329,9 @@ import type {
   ReorderListingPhotosData,
   ReorderListingPhotosError,
   ReorderListingPhotosResponse,
+  ReportMySpaceOccupiedData,
+  ReportMySpaceOccupiedError,
+  ReportMySpaceOccupiedResponse,
   ReportOverstayData,
   ReportOverstayError,
   ReportOverstayResponse,
@@ -2525,6 +2537,72 @@ export const extendMyHoldMutation = (
   > = {
     mutationFn: async (fnOptions) => {
       const { data } = await extendMyHold({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const getMyExtensionOptionsQueryKey = (options: Options<GetMyExtensionOptionsData>) =>
+  createQueryKey('getMyExtensionOptions', options);
+
+export const getMyExtensionOptionsOptions = (options: Options<GetMyExtensionOptionsData>) =>
+  queryOptions<
+    GetMyExtensionOptionsResponse,
+    GetMyExtensionOptionsError,
+    GetMyExtensionOptionsResponse,
+    ReturnType<typeof getMyExtensionOptionsQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getMyExtensionOptions({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getMyExtensionOptionsQueryKey(options),
+  });
+
+export const extendMyStayMutation = (
+  options?: Partial<Options<ExtendMyStayData>>,
+): UseMutationOptions<ExtendMyStayResponse, ExtendMyStayError, Options<ExtendMyStayData>> => {
+  const mutationOptions: UseMutationOptions<
+    ExtendMyStayResponse,
+    ExtendMyStayError,
+    Options<ExtendMyStayData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await extendMyStay({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const reportMySpaceOccupiedMutation = (
+  options?: Partial<Options<ReportMySpaceOccupiedData>>,
+): UseMutationOptions<
+  ReportMySpaceOccupiedResponse,
+  ReportMySpaceOccupiedError,
+  Options<ReportMySpaceOccupiedData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    ReportMySpaceOccupiedResponse,
+    ReportMySpaceOccupiedError,
+    Options<ReportMySpaceOccupiedData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await reportMySpaceOccupied({
         ...options,
         ...fnOptions,
         throwOnError: true,

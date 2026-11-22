@@ -8,6 +8,7 @@ import {
   parseBookingsCursor,
 } from './bookings.js';
 import { DEFAULT_TIME_ZONE } from './locales.js';
+import { OccupiedReportSchema } from './occupied.js';
 import { OwnerOverstaySchema } from './overstays.js';
 import {
   addMonths,
@@ -147,6 +148,11 @@ export const OwnerBookingListItemSchema = z
     /** Only for `cancelled`: whose side called it off, and when. */
     cancelledBy: BookingCancellerSchema.nullable(),
     cancelledAt: z.iso.datetime().nullable(),
+    /**
+     * The driver found their space occupied, and was moved or refunded (5A.4): the earlier stay in
+     * `fromSpaceLabel` is the one that may have overrun, and is reported from the `past` list.
+     */
+    occupied: OccupiedReportSchema.nullable(),
     /** The report of a car left past this stay, if there is one (5.2c4). */
     overstay: OwnerOverstaySchema.nullable(),
     /** The stay is over, within the reporting window, and not reported yet. */

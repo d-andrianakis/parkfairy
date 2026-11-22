@@ -170,6 +170,8 @@ describe('payments (Stripe in test mode, faked: decision #47)', () => {
       .where(sql`${schema.emailOutbox.payload} -> 'booking' ->> 'id' = ${id}`);
 
   let paidListing: { id: string; slug: string; spaceId: string };
+  /** Who owns `paidListing`, for the owners' side of its bookings. */
+  let paidOwner: TestUser;
 
   /** A driver's hold on the paid listing, the payment asked for. */
   async function heldAndPaying(driver: TestUser, day = freshDay()) {
@@ -235,7 +237,8 @@ describe('payments (Stripe in test mode, faked: decision #47)', () => {
     );
     db = app.get<Database>(DB);
     await removeOurs();
-    const { profileId } = await owner('active');
+    const { user, profileId } = await owner('active');
+    paidOwner = user;
     paidListing = await listingOf(profileId, 'paid');
   });
 
@@ -944,6 +947,155 @@ describe('payments (Stripe in test mode, faked: decision #47)', () => {
       ).toEqual([]);
     });
   });
+  describe('extending a stay under way (5A.5)', () => {
+    /**
+     * Puts a booking's stay at minutes from now, in whole milliseconds as the API writes them (a stay
+     * that ends at microseconds would overlap an extension that starts at the millisecond). Its gap is
+     * its own unless `waived`.
+     */
+    async function place(id: string, from: number, to: number, waived = false) {
+      const { gapMinutes, gapWaived } = await row(id);
+      const endsAt = new Date(Date.now() + to * 60_000);
+      await db
+        .update(schema.bookings)
+        .set({
+          startsAt: new Date(Date.now() + from * 60_000),
+          endsAt,
+          blockedUntil: new Date(
+            endsAt.getTime() + (waived || gapWaived ? 0 : gapMinutes) * 60_000,
+          ),
+        })
+        .where(eq(schema.bookings.id, id));
+    }
+
+    /** A paid, confirmed booking moved to be under way: began an hour ago, ends in an hour. */
+    async function underWay() {
+      const driver = await person();
+      // A space of its own: each test puts its stay at the present, and one space holds one stay.
+      const [spot] = await db
+        .insert(schema.parkingSpaces)
+        .values({ locationId: paidListing.id, label: `X${randomUUID().slice(0, 6)}` })
+        .returning({ id: schema.parkingSpaces.id });
+      const held = BookingSchema.parse(
+        (await hold(driver, { ...paidListing, spaceId: spot?.id ?? '' }, freshDay()).expect(201))
+          .body,
+      );
+      await pay(driver, held.id).expect(200);
+      stripe.setPayment((await row(held.id)).paymentIntentId ?? '', { status: 'succeeded' });
+      await settle(driver, held.id).expect(200);
+      await place(held.id, -60, 60);
+      return { driver, parent: held };
+    }
+    /** Starts an extension, and says what the API answered when it isn't a hold. */
+    const extension = async (user: TestUser, id: string, minutes: number) => {
+      const answer = await api(user, 'post', `/bookings/${id}/extension`).send({ minutes });
+      if (answer.status !== 201) throw new Error(`${answer.status} ${JSON.stringify(answer.body)}`);
+      return answer;
+    };
+
+    it('is paid for as a booking of its own, with its own shares and charge', async () => {
+      const { driver, parent } = await underWay();
+      const held = BookingSchema.parse((await extension(driver, parent.id, 60)).body);
+      expect(held).toMatchObject({ status: 'held', checkout: 'payment', payment: null });
+      await pay(driver, held.id).expect(200);
+      const intent = (await row(held.id)).paymentIntentId ?? '';
+      expect(intent).not.toBe((await row(parent.id)).paymentIntentId);
+      stripe.setPayment(intent, { status: 'succeeded' });
+      const settled = BookingSchema.parse((await settle(driver, held.id).expect(200)).body);
+      expect(settled).toMatchObject({ status: 'confirmed', payment: 'succeeded' });
+      // Its own shares, copied when it was confirmed, and the stay says it carries on.
+      const shares = await db
+        .select()
+        .from(schema.bookingPayees)
+        .where(eq(schema.bookingPayees.bookingId, held.id));
+      expect(shares.length).toBeGreaterThan(0);
+      const seen = BookingSchema.parse(
+        (await api(driver, 'get', `/bookings/${parent.id}`).expect(200)).body,
+      );
+      expect(seen).toMatchObject({
+        canExtend: false,
+        extension: { id: held.id, status: 'confirmed' },
+      });
+      // The parent's gap stays waived while the extension stands.
+      expect(await row(parent.id)).toMatchObject({ gapWaived: true });
+    });
+
+    it('keeps a payment that arrives after the stay it carries on from has ended, while time is left in it', async () => {
+      const { driver, parent } = await underWay();
+      const held = BookingSchema.parse((await extension(driver, parent.id, 60)).body);
+      await pay(driver, held.id).expect(200);
+      const intent = (await row(held.id)).paymentIntentId ?? '';
+      // Paying took until the parent's end passed: the driver is parked in the space all the while.
+      await place(parent.id, -180, -5, true);
+      await place(held.id, -5, 55);
+      stripe.setPayment(intent, { status: 'succeeded' });
+      const settled = BookingSchema.parse((await settle(driver, held.id).expect(200)).body);
+      expect(settled).toMatchObject({ status: 'confirmed', payment: 'succeeded' });
+      expect(stripe.refunds).not.toContain(intent);
+    });
+
+    it('refunds a cancelled paid extension through its own payment, never the stay’s', async () => {
+      const { driver, parent } = await underWay();
+      const held = BookingSchema.parse((await extension(driver, parent.id, 60)).body);
+      await pay(driver, held.id).expect(200);
+      const intent = (await row(held.id)).paymentIntentId ?? '';
+      stripe.setPayment(intent, { status: 'succeeded' });
+      await settle(driver, held.id).expect(200);
+      const before = await row(parent.id);
+      // The owner calls it off before it begins: the driver gets all of it back.
+      await api(
+        paidOwner,
+        'post',
+        `/owner/listings/${paidListing.id}/bookings/${held.id}/cancel`,
+      ).expect(204);
+      expect(stripe.gateway.refundCancelled).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentIntentId: intent, bookingId: held.id }),
+        expect.anything(),
+      );
+      expect(stripe.gateway.refundCancelled).not.toHaveBeenCalledWith(
+        expect.objectContaining({ bookingId: parent.id }),
+        expect.anything(),
+      );
+      const after = await row(parent.id);
+      expect(after).toMatchObject({
+        status: 'confirmed',
+        paymentStatus: before.paymentStatus,
+        refundMinor: null,
+        transferStatus: before.transferStatus,
+        gapWaived: false,
+      });
+    });
+
+    it('gives back a late payment for an extension whose stay was called off meanwhile', async () => {
+      const { driver, parent } = await underWay();
+      const held = BookingSchema.parse((await extension(driver, parent.id, 60)).body);
+      await pay(driver, held.id).expect(200);
+      const intent = (await row(held.id)).paymentIntentId ?? '';
+      // Support called the stay off while the driver paid for more of it.
+      await db
+        .update(schema.bookings)
+        .set({ status: 'cancelled', cancelledAt: new Date(), cancelledBy: 'owner', refundMinor: 0 })
+        .where(eq(schema.bookings.id, parent.id));
+      stripe.setPayment(intent, { status: 'succeeded' });
+      expect(BookingSchema.parse((await settle(driver, held.id).expect(200)).body)).toMatchObject({
+        payment: 'refunded',
+      });
+    });
+
+    it('still gives back a payment for an extension whose time is all gone', async () => {
+      const { driver, parent } = await underWay();
+      const held = BookingSchema.parse((await extension(driver, parent.id, 30)).body);
+      await pay(driver, held.id).expect(200);
+      const intent = (await row(held.id)).paymentIntentId ?? '';
+      await place(parent.id, -180, -120, true);
+      await place(held.id, -120, -90);
+      stripe.setPayment(intent, { status: 'succeeded' });
+      expect(BookingSchema.parse((await settle(driver, held.id).expect(200)).body)).toMatchObject({
+        payment: 'refunded',
+      });
+    });
+  });
+
   describe('refunds, transfers and the ledger (4.2: decisions #4, #50, #51, #52)', () => {
     let pastDays = 3;
 

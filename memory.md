@@ -2182,3 +2182,80 @@ Our readings for 5A.3, reminders, the booking pass and the offline copy (2026-11
   pass puts the assets in first and the page last, and a worker still activating (`ready` resolves while `activate`'s
   `waitUntil` is running) saw assets and no page and cleared everything. Only an expiry found while serving
   (`purgeExpired(true)`) and the page's own sweep (`sweepPasses`) clear it all.
+
+Our readings for 5A.4, "someone is in my space" (2026-11-21), not asked; change any that are wrong (#88 is the decision):
+
+- **The window is from the start of the stay to an hour after it** (`OCCUPIED_REPORT_MINUTES`), and ends with the stay if that is
+  sooner (a stay already used isn't "occupied": security review). Before the start nobody is overstaying yet. Once to a booking
+  (an update that finds `occupied_reported_at` null). An extension of another stay (`continues_booking_id`, 5A.5) can't be
+  reported, and nor can a stay that one extends: both are support's (`OCCUPIED_NEEDS_SUPPORT`), or the chain would split.
+- **Moved first, refunded only when nothing is free.** Free is the search's own predicate (`takenSpaceIds`: stays and running holds,
+  the owner's gap included), in an active space other than the one reported, and one the saved vehicle fits (in SQL, before the
+  limit; a vehicle with no sizes, or none saved, fits anywhere). In an order of each booking's own (a hash of the booking and the space), not by name: by name, reports made at once all reach for the same space and wait on one another's transactions in a line (a burst of eight failed on the 3 s statement timeout under a loaded machine). Each space is tried in a savepoint: the exclusion
+  constraint has the last word, and **two moves to one space can end as a deadlock (40P01), not only a 23P01** (each sees the
+  other's pending row; found by eight reports at once failing 500 one run in six). Both mean "taken, try the next". A round tries 5;
+  four rounds, each reading what is free again, so a burst in one garage isn't refunded while spaces are free.
+- **The price paid stays,** whichever space. `space_id` and `space_label` move; the old space is kept in `occupied_from_space_id`
+  and `occupied_from_space_label`.
+- **A space a car was found in stays out of other moves for overlapping stays** (it shows free once the first driver is moved out,
+  but the car is there). Open: search and holds don't know it, so a driver can still book that space for those hours and find the
+  car (security review 5). The owner's email is the protection today.
+- **A refund is recorded `cancelled_by = 'owner'`** (the check allows driver and owner; adding a value touches 33 files) with no
+  `cancelled_by_user_id`. What it was is in the `occupied_*` columns: the driver's page, the emails and the owner's list say it first.
+  Staff's booking page still reads "owner" for it (not changed).
+- **The claim can't be checked.** For a listing with one space the answer is always a full refund, and the owner's payout for that
+  stay goes. Limits so far: once to a booking, within the hour, and a driver refunded twice in 90 days (`OCCUPIED_REFUNDS_PER_DRIVER`,
+  `OCCUPIED_CLAIMS_DAYS`) goes to support. A move, which costs nobody anything, is never limited. Not done: holding the owner's
+  payout on a refunded claim, a photo, an audit row. **Decide before live keys (#46).**
+- **The owners are emailed under the daily per-driver cap** (L3), a claim counting one beside confirmations and cancellations. The
+  driver's email says moved or refunded; the owner's names the occupied space and links to the past bookings of that listing, where
+  "Report an overstay" is. It carries no name or plate. A disputed payment is refused (`OCCUPIED_NEEDS_SUPPORT`) rather than refunded
+  twice (#82), but a move is fine.
+- **The listing's lock is `FOR SHARE`, then the booking's `FOR UPDATE`,** as every other path takes them, so an owner can't remove a
+  space or close the hours while a driver is being moved. The refund is asked of Stripe after the commit, as a cancel's is.
+- **A CHECK passes on NULL.** `bookings_occupied_check` first read `outcome in (…)`, which a NULL outcome with a time and a label
+  satisfied; the constraint test found it. State `is not null` in every arm (as the transfer check does).
+- **Migration 0051** adds four nullable columns, a check, a foreign key, two partial indexes and rebuilds the outbox kind check:
+  fine at today's size, `NOT VALID` then `VALIDATE` and a `CONCURRENTLY` index before a big production table (as 0047, 0049, 0050).
+- **A migration applied locally and then regenerated** needs both databases put back by hand (drop what it added, delete the last
+  `drizzle.__drizzle_migrations` row) before the new file is applied; done twice here.
+
+Our readings for 5A.5, extending a stay under way (2026-11-22), not asked; change any that are wrong:
+
+- **Only a stay under way** (confirmed, begun, not over) is extended, by 30, 60, 120 or 240 minutes (`EXTENSION_MINUTES`). An
+  extension is itself extended from its own page once it is under way, so a chain grows one piece at a time; the stay it
+  carries on from answers `EXTENSION_EXISTS` once one is confirmed. A held one can be chosen again (the earlier hold goes).
+- **Priced as a stay of its own** from where the stay ends (#87's reading: the daily cap doesn't span the join), with the space's
+  rate and the listing's price rules now, the stay's cancellation policy (what the driver agreed to), the listing's gap now.
+- **The car is the stay's**: the hold copies `vehicle_id`, and confirming or paying takes the stay's plate whatever the body says
+  (security review: the owner would otherwise see one car arrive and another extend).
+- **The gap comes once, after the last piece.** `gap_waived` makes `blocked_until = ends_at` (`bookings_gap_check` knows it). It is
+  set and cleared only by triggers (0053), because a continuation stops being live by many paths (the hold sweep in SQL among them):
+  BEFORE a live continuation is written the parent is shortened, so the exclusion constraint sees it; AFTER one stops being live the
+  gap comes back, unless the time was taken meanwhile (only possible by hand in the database, or if the owner lowered the gap), when
+  the exclusion violation is swallowed and the gap stays waived. The statuses in the triggers are `BLOCKING_STATUSES` (a test).
+- **The triggers lock the parent after its continuation**, so everything that locks both must do it in that order: `extendIn` locks
+  the driver's live extension before the stay, and holds and extensions retry a deadlock (40P01), as the occupied-space move does.
+  The listing's lock still comes first.
+- **A late payment for an extension is kept while time is left in it** (`confirmPaid`): its start is where the driver's stay ends,
+  which can pass while they pay, and they are parked all along. Not when its stay was called off meanwhile (an orphan): refunded.
+- **What else knows**: no "ending soon" for a stay with a live extension (at enqueue and at send time), no "starting soon" for an
+  extension; no overstay report on a stay with a confirmed one (`BOOKING_NOT_ENDED`, and `canReportOverstay` false); no "someone is
+  in my space" on a stay with a live one (support's). The owner sees the extension as a booking of its own.
+- **`canExtend`, `extension` and `continues` are filled for one booking's page only** (`extrasOf`, two reads on the continues index);
+  a list says false and null, as it never offers extending.
+- **Times on the booking page are the listing's zone** (the extension form and the link to an extension), with the weekday when the
+  extra time runs past midnight.
+- **Gotchas found building it**: a stay put at `now()` in SQL ends at microseconds, and an extension starting at the same instant from
+  a JavaScript `Date` (milliseconds) overlaps it by a fraction of a millisecond; the API only ever writes milliseconds, so tests must
+  too. A debug `.then` on a supertest call made the test finish early and its cleanup delete rows under the request still running,
+  which looked like the database losing them. A Python `replace(…, 1)` matched the first of two identical lines and put the occupied
+  move's deadlock handling in `confirmPaid` (found and moved back): give each replacement enough context to be unique.
+- **Migrations 0052 and 0053** rebuild `bookings_gap_check` (a scan of `bookings`) and add two triggers every insert and status change
+  evaluates by their `WHEN` clauses: fine at today's size; `NOT VALID` then `VALIDATE` before a big production table.
+- **2026-11-22 · A self-referencing foreign key needs a plain index on the referencing column.** `continues_booking_id` (0047) had
+  only the live-only unique index, so every delete from `bookings` made Postgres scan the table to check nothing still pointed at
+  the row (no action checks every status). 80 ms a row at a million rows; `bookings_continues_fk_idx` (0054) makes it 4 ms for 200.
+  Build it `CONCURRENTLY` outside the runner before a big production table.
+- **2026-11-22 · Watch:** `admin-moderation.integration.test.ts` "is never on yourself or on staff" timed out at 5 s once under the
+  full parallel run (it signs up and enrols several staff accounts); passes alone.

@@ -81,6 +81,14 @@ export class OverstaysService {
       }
       const now = new Date();
       if (current.endsAt > now) throw conflict('BOOKING_NOT_ENDED');
+      // Extended (5A.5): the stay carries on in another booking, so the car isn't past it. Whether that
+      // one overran is its own report.
+      const [extended] = await tx
+        .select({ id: booking.id })
+        .from(booking)
+        .where(and(eq(booking.continuesBookingId, bookingId), eq(booking.status, 'confirmed')))
+        .limit(1);
+      if (extended) throw conflict('BOOKING_NOT_ENDED');
       if (now.getTime() - current.endsAt.getTime() > OVERSTAY_REPORT_DAYS * DAY_MS) {
         throw conflict('OVERSTAY_TOO_LATE');
       }

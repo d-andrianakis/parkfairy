@@ -7,6 +7,7 @@ import {
   type Locale,
   MAX_BOOKING_DAYS,
   NAME_MAX_LENGTH,
+  type OccupiedOutcome,
   OVERSTAY_REPORT_DAYS,
   type OverstayStatus,
   type OwnerBookingList,
@@ -45,6 +46,10 @@ interface Row extends Record<string, unknown> {
   cancelled_at: string | null;
   overstay_at: string | null;
   overstay_status: OverstayStatus | null;
+  occupied_at: string | null;
+  occupied_outcome: OccupiedOutcome | null;
+  occupied_from: string | null;
+  extended: boolean;
 }
 
 /**
@@ -123,11 +128,17 @@ export class OwnerBookingListService {
           left(u.name, ${NAME_MAX_LENGTH}) as driver_name, top.vehicle_plate,
           top.total_minor, top.currency, top.status, top.cancelled_by,
           top.cancelled_at::text as cancelled_at,
-          o.reported_at::text as overstay_at, o.status as overstay_status
+          o.reported_at::text as overstay_at, o.status as overstay_status,
+          top.occupied_reported_at::text as occupied_at, top.occupied_outcome as occupied_outcome,
+          top.occupied_from_space_label as occupied_from,
+          -- A confirmed booking carries this one on (5A.5): the stay isn't over, so there's no overrun.
+          exists (select 1 from bookings x where x.continues_booking_id = top.id
+            and x.status = 'confirmed') as extended
         from (
           select b.id, b.reference, l.id as listing_id, l.name, l.content_locale, l.time_zone,
             b.space_label, b.starts_at, b.ends_at, b.user_id, b.vehicle_plate, b.total_minor,
-            b.currency, b.status, b.cancelled_by, b.cancelled_at
+            b.currency, b.status, b.cancelled_by, b.cancelled_at, b.occupied_reported_at,
+            b.occupied_outcome, b.occupied_from_space_label
           from (
             -- The account's own listings, with the day they joined each: an owner's, or a manager's
             -- (#69).
@@ -142,7 +153,8 @@ export class OwnerBookingListService {
           join parking_locations l on l.id = joined.location_id
           cross join lateral (
             select b.id, b.reference, b.space_label, b.starts_at, b.ends_at, b.user_id,
-              b.vehicle_plate, b.total_minor, b.currency, b.status, b.cancelled_by, b.cancelled_at
+              b.vehicle_plate, b.total_minor, b.currency, b.status, b.cancelled_by, b.cancelled_at,
+              b.occupied_reported_at, b.occupied_outcome, b.occupied_from_space_label
             from bookings b
             where b.location_id = l.id
               and ${what}
@@ -226,6 +238,14 @@ export class OwnerBookingListService {
         state: state(row),
         cancelledBy: row.status === 'cancelled' ? row.cancelled_by : null,
         cancelledAt: row.cancelled_at ? new Date(row.cancelled_at).toISOString() : null,
+        occupied:
+          row.occupied_at && row.occupied_outcome && row.occupied_from
+            ? {
+                reportedAt: new Date(row.occupied_at).toISOString(),
+                outcome: row.occupied_outcome,
+                fromSpaceLabel: row.occupied_from,
+              }
+            : null,
         overstay:
           row.overstay_at && row.overstay_status
             ? { reportedAt: new Date(row.overstay_at).toISOString(), status: row.overstay_status }
@@ -234,6 +254,7 @@ export class OwnerBookingListService {
         canReportOverstay:
           state(row) === 'ended' &&
           row.overstay_at === null &&
+          !row.extended &&
           now.getTime() - new Date(row.ends_at).getTime() <= OVERSTAY_REPORT_DAYS * DAY_MS,
       })),
       previous: (backwards ? more : beyond.rows.length > 0) ? cursor(rows[0]) : null,

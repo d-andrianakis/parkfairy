@@ -1,3 +1,4 @@
+import { OCCUPIED_REPORT_MINUTES } from '@parkfairy/contracts';
 import { HOLD_MINUTES } from '@parkfairy/contracts/validation';
 import { Alert, AlertDescription } from '@parkfairy/ui/components/alert';
 import { Badge } from '@parkfairy/ui/components/badge';
@@ -11,9 +12,11 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import { BookingFacts } from '@/components/bookings/booking-facts';
 import { CancelBooking } from '@/components/bookings/cancel-booking';
 import { ConfirmBooking } from '@/components/bookings/confirm-booking';
+import { ExtendStay } from '@/components/bookings/extend-stay';
 import { HoldTimer } from '@/components/bookings/hold-timer';
 import { PaymentPending } from '@/components/bookings/payment-pending';
 import { RebookStay } from '@/components/bookings/rebook-stay';
+import { ReportOccupied } from '@/components/bookings/report-occupied';
 import { TidyPaymentReturn } from '@/components/bookings/tidy-payment-return';
 import { ClientMessages } from '@/components/client-messages';
 import { FocusHeading } from '@/components/focus-heading';
@@ -23,7 +26,7 @@ import { timeOptions } from '@/i18n/formats';
 import { getPathname, Link } from '@/i18n/navigation';
 import { localeFromParams } from '@/i18n/params';
 import { listingStayHref } from '@/lib/booking-links';
-import { loadBooking, loadVehicles } from '@/lib/bookings.server';
+import { loadBooking, loadExtension, loadVehicles } from '@/lib/bookings.server';
 import { stripePublishableKey } from '@/lib/payments.server';
 import { canRebook } from '@/lib/rebook';
 import { requireSession } from '@/lib/session';
@@ -79,12 +82,36 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
   const ended = booking.status === 'expired' || heldUntil <= now;
   const clock = (instant: number) => format.dateTime(new Date(instant), timeOptions(locale));
   const again = listingStayHref(booking.listing.slug, booking.start, booking.end);
+  // What was found and done when a driver said a car was in their space (5A.4). The refund is the
+  // whole price, which is what the API gives back, if the booking doesn't carry it.
+  const occupiedSentence = booking.occupied
+    ? booking.occupied.outcome === 'moved'
+      ? t.rich('occupiedMoved', {
+          from: placeTag(booking.occupied.fromSpaceLabel, booking.listing.contentLocale),
+          to: placeTag(booking.spaceLabel, booking.listing.contentLocale),
+        })
+      : t.rich('occupiedRefunded', {
+          from: placeTag(booking.occupied.fromSpaceLabel, booking.listing.contentLocale),
+          refund: money(booking.refund ?? booking.total),
+        })
+    : null;
+  const occupiedInNotice = done === 'occupied' && booking.occupied !== null;
   const notice =
     (done === 'confirmed' || done === 'paid') && booking.status === 'confirmed'
       ? { heading: t('confirmed'), lead: t('confirmedLead') }
       : done === 'cancelled' && booking.status === 'cancelled'
         ? { heading: t('cancelledNotice'), lead: null }
-        : null;
+        : // Just reported a car in the space: what was done, said once and focused (5A.4).
+          done === 'occupied' && booking.occupied
+          ? {
+              heading:
+                booking.occupied.outcome === 'moved'
+                  ? t('occupiedMovedTitle')
+                  : t('occupiedRefundedTitle'),
+              // After the heading, so reading on says what happened before the facts do.
+              lead: occupiedSentence,
+            }
+          : null;
   // Paid, and the bank still deciding: whether or not the hold runs, the money is on its way. Or
   // back from the bank before Stripe's webhook: what happened is asked at once.
   const returned = done === 'paid' && booking.payment === 'pending';
@@ -100,6 +127,8 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
   const unpaid = done === 'unpaid' && booking.payment === 'pending' && booking.status === 'held';
   // The driver's saved vehicles, for the form that asks which car (5A.2); the form works without them.
   const vehicles = pending && !ended && !refunded && !processing ? await loadVehicles() : null;
+  // What a stay under way may be extended by (5A.5): read only when the booking says it can be.
+  const extensionOptions = booking.canExtend ? await loadExtension(booking.id) : null;
   // Called off at Stripe an hour after the hold ended (4.2): said, so nobody wonders if it went.
   const canceledNote = booking.payment === 'canceled' ? <p>{t('paymentCanceled')}</p> : null;
 
@@ -124,7 +153,10 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
         // page's heading, so the headings read in order; it takes the focus all the same. Keyed:
         // a page whose query alone changes keeps its components, and a reused heading wouldn't
         // take the focus or say anything for the next thing done.
-        <Alert key={done === 'cancelled' ? 'cancelled' : 'confirmed'} role={undefined}>
+        <Alert
+          key={done === 'cancelled' || done === 'occupied' ? done : 'confirmed'}
+          role={undefined}
+        >
           <CircleCheck aria-hidden />
           <div className="col-start-2 grid gap-1">
             <FocusHeading>{notice.heading}</FocusHeading>
@@ -137,6 +169,43 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
           <BookingFacts booking={booking} />
         </CardContent>
       </Card>
+
+      {booking.continues ? (
+        // An extension says what it carries on from, so nobody wonders why the stay starts when it does.
+        <p>
+          {t.rich('extendsNote', {
+            reference: booking.continues.reference,
+            link: (chunks) => (
+              <Link
+                href={`/bookings/${booking.continues?.id}`}
+                className="text-primary underline underline-offset-4 hover:decoration-2"
+              >
+                {chunks}
+              </Link>
+            ),
+          })}
+        </p>
+      ) : null}
+      {booking.extension ? (
+        <p>
+          {t.rich('extendedBy', {
+            status: booking.extension.status,
+            reference: booking.extension.reference,
+            time: format.dateTime(new Date(booking.extension.end), {
+              ...timeOptions(locale),
+              timeZone: booking.listing.timeZone,
+            }),
+            link: (chunks) => (
+              <Link
+                href={`/bookings/${booking.extension?.id}`}
+                className="text-primary underline underline-offset-4 hover:decoration-2"
+              >
+                {chunks}
+              </Link>
+            ),
+          })}
+        </p>
+      ) : null}
 
       {refunded ? (
         // A payment that came too late for the space, or for a hold let go (decision #3).
@@ -213,6 +282,7 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
               checkout={booking.checkout}
               vehicles={vehicles ?? []}
               initialVehicleId={booking.vehicleId}
+              initialPlate={booking.continues?.vehiclePlate ?? null}
               payment={
                 booking.checkout === 'payment'
                   ? { publishableKey: stripePublishableKey(), amount: money(booking.total) }
@@ -241,6 +311,40 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
         </div>
       ) : null}
 
+      {booking.occupied ? (
+        <div className="grid gap-2">
+          {occupiedInNotice ? null : <p>{occupiedSentence}</p>}
+          {booking.occupied.outcome === 'refunded' &&
+          booking.payment === 'succeeded' &&
+          booking.refund &&
+          booking.refund.amountMinor > 0 ? (
+            <p className="text-sm text-muted-foreground">{t('refundToCard')}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {booking.canReportOccupied || extensionOptions ? (
+        // One provider for both, which a stay's first hour shows together: the catalogue goes once.
+        <ClientMessages namespaces={CLIENT_NAMESPACES.booking}>
+          {booking.canReportOccupied ? (
+            <ReportOccupied
+              id={booking.id}
+              total={booking.total}
+              minutes={OCCUPIED_REPORT_MINUTES}
+            />
+          ) : null}
+          {extensionOptions ? (
+            <ExtendStay
+              id={booking.id}
+              start={extensionOptions.start}
+              options={extensionOptions.options}
+              holdMinutes={HOLD_MINUTES}
+              timeZone={booking.listing.timeZone}
+            />
+          ) : null}
+        </ClientMessages>
+      ) : null}
+
       {booking.status === 'confirmed' ? (
         booking.refundIfCancelled ? (
           <ClientMessages namespaces={CLIENT_NAMESPACES.booking}>
@@ -257,7 +361,7 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
         <RebookStay booking={booking} now={new Date(now)} />
       ) : null}
 
-      {booking.status === 'cancelled' && booking.refund ? (
+      {booking.status === 'cancelled' && booking.refund && !booking.occupied ? (
         <div className="grid gap-2">
           <p>
             {booking.cancelledBy === 'owner'

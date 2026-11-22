@@ -188,6 +188,7 @@ describe('OwnerBookingListSchema', () => {
     state: 'upcoming',
     cancelledBy: null,
     cancelledAt: null,
+    occupied: null,
     overstay: null,
     canReportOverstay: false,
   };
@@ -204,6 +205,24 @@ describe('OwnerBookingListSchema', () => {
 
   it('accepts a page of bookings', () => {
     expect(OwnerBookingListSchema.safeParse(list).success).toBe(true);
+  });
+
+  it('carries what a driver found in their space and what was done (5A.4), or null', () => {
+    const found = {
+      reportedAt: '2026-11-20T10:10:00.000Z',
+      outcome: 'moved',
+      fromSpaceLabel: 'A1',
+    };
+    expect(OwnerBookingListItemSchema.safeParse({ ...booking, occupied: found }).success).toBe(
+      true,
+    );
+    expect(
+      OwnerBookingListItemSchema.safeParse({ ...booking, occupied: { ...found, outcome: 'x' } })
+        .success,
+    ).toBe(false);
+    // Always present: a client never has to tell "none" from "left out".
+    const { occupied: _left, ...without } = booking;
+    expect(OwnerBookingListItemSchema.safeParse(without).success).toBe(false);
   });
 
   it('carries a report of a car left past the stay, and whether one can still be made (5.2c4)', () => {

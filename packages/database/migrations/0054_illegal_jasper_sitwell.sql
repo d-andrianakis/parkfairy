@@ -1,0 +1,1 @@
+CREATE INDEX "bookings_continues_fk_idx" ON "bookings" USING btree ("continues_booking_id") WHERE "bookings"."continues_booking_id" is not null;

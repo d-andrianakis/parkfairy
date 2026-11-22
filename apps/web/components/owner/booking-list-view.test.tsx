@@ -28,6 +28,7 @@ const booking = (patch: Partial<OwnerBookingListItem> = {}): OwnerBookingListIte
   cancelledAt: null,
   overstay: null,
   canReportOverstay: false,
+  occupied: null,
   ...patch,
 });
 const cancelled = (patch: Partial<OwnerBookingListItem> = {}) =>
@@ -400,5 +401,54 @@ describe('BookingListView: overstays (5.2c4)', () => {
   it('says the window in Greek, with its plural', () => {
     renderWithProviders(view(past([over()])), { locale: 'el' });
     expect(screen.getByText(/μέσα σε 14 ημέρες από τη λήξη της στάθμευσης/)).toBeVisible();
+  });
+});
+
+describe('BookingListView: a driver found their space occupied (5A.4)', () => {
+  const found = (outcome: 'moved' | 'refunded') => ({
+    reportedAt: '2026-11-18T07:10:00.000Z',
+    outcome,
+    fromSpaceLabel: 'Α1',
+  });
+
+  it('says which space was found occupied, and that the driver was moved', async () => {
+    const { container } = renderWithProviders(
+      view(
+        list({
+          bookings: [booking({ state: 'underWay', spaceLabel: 'Β2', occupied: found('moved') })],
+        }),
+      ),
+    );
+    expect(screen.getByText('Space found occupied')).toBeVisible();
+    expect(screen.getByText('Α1')).toHaveAttribute('lang', 'el');
+    expect(screen.getByText('The driver was moved to another space')).toBeVisible();
+    await expectNoAxeViolations(container);
+  });
+
+  it('says a refund as the outcome, and not as “the listing’s team or our support” cancelling', () => {
+    renderWithProviders(
+      view(
+        list({
+          status: 'cancelled',
+          bookings: [cancelled({ occupied: found('refunded') })],
+        }),
+      ),
+    );
+    expect(screen.getByText('No space was free, so the driver was refunded in full')).toBeVisible();
+    expect(screen.queryByText('Cancelled by')).not.toBeInTheDocument();
+    expect(screen.queryByText('The listing’s team or our support')).not.toBeInTheDocument();
+  });
+
+  it('says nothing of it for a booking where nothing was found', () => {
+    renderWithProviders(view(list({ bookings: [booking()] })));
+    expect(screen.queryByText('Space found occupied')).not.toBeInTheDocument();
+  });
+
+  it('speaks Greek', () => {
+    renderWithProviders(view(list({ bookings: [booking({ occupied: found('moved') })] })), {
+      locale: 'el',
+    });
+    expect(screen.getByText('Θέση που βρέθηκε κατειλημμένη')).toBeVisible();
+    expect(screen.getByText('Ο οδηγός μεταφέρθηκε σε άλλη θέση')).toBeVisible();
   });
 });

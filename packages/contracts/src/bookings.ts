@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
+import { EXTENSION_ERROR_CODES } from './extensions.js';
 import { LocaleSchema } from './i18n.js';
+import { OCCUPIED_ERROR_CODES, OccupiedReportSchema } from './occupied.js';
 import {
   CancellationPolicySchema,
   checkStayWindow,
@@ -124,6 +126,27 @@ export const BookingListingSchema = z
   })
   .register(contractsRegistry, { id: 'BookingListing' });
 
+/** A booking this one is carried on by: it shows on the parent. */
+export const BookingExtensionLinkSchema = z
+  .object({
+    id: z.uuid(),
+    reference: z.string().regex(BOOKING_REFERENCE_PATTERN),
+    status: BookingStatusSchema,
+    end: z.iso.datetime(),
+  })
+  .register(contractsRegistry, { id: 'BookingExtensionLink' });
+export type BookingExtensionLink = z.infer<typeof BookingExtensionLinkSchema>;
+
+/** The booking an extension carries on from: its reference, and the car, so the form needn't ask again. */
+export const BookingContinuesSchema = z
+  .object({
+    id: z.uuid(),
+    reference: z.string().regex(BOOKING_REFERENCE_PATTERN),
+    vehiclePlate: z.string().nullable(),
+  })
+  .register(contractsRegistry, { id: 'BookingContinues' });
+export type BookingContinues = z.infer<typeof BookingContinuesSchema>;
+
 /** A booking as its driver sees it. */
 export const BookingSchema = z
   .object({
@@ -170,6 +193,16 @@ export const BookingSchema = z
      * when they are shown, or there are none.
      */
     arrivalInstructionsFrom: z.iso.datetime().nullable(),
+    /** What the driver said of a car in their space, and what came of it (5A.4); null if nothing. */
+    occupied: OccupiedReportSchema.nullable(),
+    /** The stay has started, within `OCCUPIED_REPORT_MINUTES`, and nothing was reported yet. */
+    canReportOccupied: z.boolean(),
+    /** The stay is under way and no confirmed extension stands: it can be extended (5A.5). */
+    canExtend: z.boolean(),
+    /** The live booking that carries this one on, if any (5A.5): shown on the stay it extends. */
+    extension: BookingExtensionLinkSchema.nullable(),
+    /** The booking this one extends, if it does: its reference and car (5A.5). */
+    continues: BookingContinuesSchema.nullable(),
   })
   .register(contractsRegistry, { id: 'Booking' });
 
@@ -296,5 +329,9 @@ export const BOOKING_ERROR_CODES = [
   'VEHICLE_DOES_NOT_FIT',
   /** Stripe failed or was too slow paying for a hold; nothing was charged (Phase 4). */
   'PAYMENT_PROVIDER_ERROR',
+  /** "Someone is in my space" (5A.4): the report's own refusals. */
+  ...OCCUPIED_ERROR_CODES,
+  /** Extending a stay under way (5A.5). */
+  ...EXTENSION_ERROR_CODES,
 ] as const;
 export type BookingErrorCode = (typeof BOOKING_ERROR_CODES)[number];

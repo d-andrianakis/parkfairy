@@ -11,8 +11,12 @@ export const BOOKING_EMAIL_KINDS = [
   // To the driver, as a reminder (5A.3): a couple of hours before the stay, and shortly before it ends.
   'booking-starting-soon',
   'booking-ending-soon',
+  // To the driver who found a car in their space (5A.4): moved to another, or refunded in full (#88).
+  'booking-space-occupied',
   'booking-received',
   'booking-cancelled-by-driver',
+  // To each owner: a driver found a car in their space (5A.4). The earlier stay may have overrun.
+  'booking-space-occupied-reported',
   // To the primary owner, when a co-owner or a manager called a booking off (#69).
   'booking-cancelled-by-team',
   // To a booking's owners: support called it off, with the driver refunded in full (#82); and who
@@ -42,6 +46,9 @@ export interface BookingEmailFacts {
   cancelledBy?: 'driver' | 'owner' | undefined;
   /** For the primary's email about a cancellation by their team: the role, never a name. */
   cancelledByRole?: 'co_owner' | 'manager' | undefined;
+  /** Occupied-space emails (5A.4): how it ended for the driver, and the space that was taken. */
+  occupiedOutcome?: 'moved' | 'refunded' | undefined;
+  occupiedSpaceLabel?: string | undefined;
 }
 
 interface BookingEmailCopy {
@@ -53,7 +60,9 @@ interface BookingEmailCopy {
 }
 
 type Variant =
-  | Exclude<BookingEmailKind, 'booking-cancelled-by-team'>
+  | Exclude<BookingEmailKind, 'booking-cancelled-by-team' | 'booking-space-occupied'>
+  | 'booking-space-moved'
+  | 'booking-space-refunded'
   | 'booking-cancelled-by-owner'
   | 'booking-cancelled-by-manager'
   | 'booking-cancelled-by-co-owner';
@@ -139,6 +148,30 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
         body: (listing) => `Σε λίγο λήγει η στάθμευσή σας στον χώρο «${listing}».`,
         action: 'Δείτε την κράτηση',
         note: 'Αν μείνετε πέρα από την ώρα αναχώρησης, μπορεί να εμποδίσετε τον επόμενο οδηγό και να έχετε επιβάρυνση.',
+      },
+      'booking-space-moved': {
+        subject: (reference) => `Σας μεταφέραμε σε άλλη θέση (${reference})`,
+        heading: 'Σας μεταφέραμε σε άλλη θέση',
+        body: (listing) =>
+          `Η θέση σας στον χώρο «${listing}» ήταν κατειλημμένη. Σας τοποθετήσαμε σε άλλη ελεύθερη θέση του ίδιου χώρου, χωρίς καμία αλλαγή στην τιμή.`,
+        action: 'Δείτε την κράτηση',
+        note: 'Η νέα θέση φαίνεται παρακάτω και στη σελίδα της κράτησης. Ο ιδιοκτήτης ενημερώθηκε.',
+      },
+      'booking-space-refunded': {
+        subject: (reference) => `Σας επιστρέφεται ολόκληρο το ποσό (${reference})`,
+        heading: 'Σας επιστρέφεται ολόκληρο το ποσό',
+        body: (listing) =>
+          `Η θέση σας στον χώρο «${listing}» ήταν κατειλημμένη και δεν βρέθηκε άλλη ελεύθερη θέση, γι’ αυτό η κράτηση ακυρώθηκε και σας επιστρέφεται ολόκληρο το ποσό.`,
+        action: 'Δείτε την κράτηση',
+        note: 'Τα χρήματα επιστρέφονται στην κάρτα με την οποία πληρώσατε· μπορεί να χρειαστούν μερικές ημέρες για να φανούν στην κίνηση της κάρτας ή της τράπεζάς σας. Ο ιδιοκτήτης ενημερώθηκε.',
+      },
+      'booking-space-occupied-reported': {
+        subject: (_reference, listing) => `Κατειλημμένη θέση στον χώρο «${listing}»`,
+        heading: 'Ένας οδηγός βρήκε τη θέση του κατειλημμένη',
+        body: (listing) =>
+          `Ένας οδηγός με κράτηση στον χώρο «${listing}» βρήκε ένα αυτοκίνητο στη θέση του. Η θέση που φαίνεται παρακάτω είναι εκείνη που ήταν κατειλημμένη.`,
+        action: 'Δείτε τις παλαιότερες κρατήσεις',
+        note: 'Ο οδηγός μεταφέρθηκε σε άλλη θέση ή, αν δεν υπήρχε ελεύθερη, του επιστράφηκε ολόκληρο το ποσό. Αν η προηγούμενη κράτηση της θέσης υπέρβηκε τον χρόνο της, μπορείτε να κάνετε «Αναφορά υπέρβασης χρόνου» από τη σελίδα των παλαιότερων κρατήσεων.',
       },
       'booking-received': {
         subject: (_reference, listing) => `Νέα κράτηση για τον χώρο «${listing}»`,
@@ -255,6 +288,30 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
         action: 'See your booking',
         note: 'Staying past your departure time can block the next driver, and you may be charged for it.',
       },
+      'booking-space-moved': {
+        subject: (reference) => `You’ve been moved to another space (${reference})`,
+        heading: 'You’ve been moved to another space',
+        body: (listing) =>
+          `Your space at “${listing}” was occupied. We’ve put you in another free space in the same parking, at the same price.`,
+        action: 'See your booking',
+        note: 'The new space is shown below and on the booking’s page. The owner has been told.',
+      },
+      'booking-space-refunded': {
+        subject: (reference) => `You’re getting a full refund (${reference})`,
+        heading: 'You’re getting a full refund',
+        body: (listing) =>
+          `Your space at “${listing}” was occupied and no other space was free, so the booking is cancelled and all of it is going back to you.`,
+        action: 'See your booking',
+        note: 'The money goes back to the card you paid with and can take a few days to show on your card or bank statement. The owner has been told.',
+      },
+      'booking-space-occupied-reported': {
+        subject: (_reference, listing) => `A space was occupied at “${listing}”`,
+        heading: 'A driver found their space occupied',
+        body: (listing) =>
+          `A driver with a booking at “${listing}” found a car in their space. The space shown below is the one that was occupied.`,
+        action: 'See past bookings',
+        note: 'The driver was moved to another space or, if none was free, refunded in full. If the booking before theirs on that space overran, you can report it from the past bookings page.',
+      },
       'booking-received': {
         subject: (_reference, listing) => `New booking for “${listing}”`,
         heading: 'You have a new booking',
@@ -347,6 +404,7 @@ const DRIVER_KINDS = new Set<BookingEmailKind>([
   'booking-payment-refunded',
   'booking-starting-soon',
   'booking-ending-soon',
+  'booking-space-occupied',
 ]);
 
 export function renderBookingEmail({
@@ -365,7 +423,11 @@ export function renderBookingEmail({
         : 'booking-cancelled-by-co-owner'
       : kind === 'booking-cancelled' && booking.cancelledBy === 'owner'
         ? 'booking-cancelled-by-owner'
-        : kind;
+        : kind === 'booking-space-occupied'
+          ? booking.occupiedOutcome === 'refunded'
+            ? 'booking-space-refunded'
+            : 'booking-space-moved'
+          : kind;
   const copy = catalog.kinds[variant];
   const listing = listingName || catalog.unnamed;
   const forDriver = DRIVER_KINDS.has(kind);
@@ -380,7 +442,15 @@ export function renderBookingEmail({
     ...(booking.address
       ? [{ label: labels.address, value: booking.address, lang: booking.contentLocale }]
       : []),
-    { label: labels.space, value: booking.spaceLabel, lang: booking.contentLocale },
+    {
+      label: labels.space,
+      // The owners are told which space was taken; the driver, where they are now.
+      value:
+        kind === 'booking-space-occupied-reported'
+          ? (booking.occupiedSpaceLabel ?? booking.spaceLabel)
+          : booking.spaceLabel,
+      lang: booking.contentLocale,
+    },
     { label: labels.when, value: stayRange(locale, booking) },
     { label: labels.reference, value: booking.reference },
     { label: labels.total, value: moneyIn(locale, booking.totalMinor, booking.currency) },
@@ -396,7 +466,10 @@ export function renderBookingEmail({
       ? `/${locale}/owner/listings/${booking.listingId}/owners`
       : kind === 'dispute-owners-bear'
         ? `/${locale}/owner/earnings`
-        : `/${locale}/owner/listings/${booking.listingId}/bookings`;
+        : kind === 'booking-space-occupied-reported'
+          ? // The stays that are over, where an overrun is reported (5.2c4).
+            `/${locale}/owner/bookings?status=past&listing=${booking.listingId}`
+          : `/${locale}/owner/listings/${booking.listingId}/bookings`;
   return renderEmail({
     to,
     locale,

@@ -57,6 +57,9 @@ import type {
   ExtendMyHoldData,
   ExtendMyHoldErrors,
   ExtendMyHoldResponses,
+  ExtendMyStayData,
+  ExtendMyStayErrors,
+  ExtendMyStayResponses,
   FavouriteListingData,
   FavouriteListingErrors,
   FavouriteListingResponses,
@@ -127,6 +130,9 @@ import type {
   GetMyBookingsData,
   GetMyBookingsErrors,
   GetMyBookingsResponses,
+  GetMyExtensionOptionsData,
+  GetMyExtensionOptionsErrors,
+  GetMyExtensionOptionsResponses,
   GetMyFavouritesData,
   GetMyFavouritesErrors,
   GetMyFavouritesResponses,
@@ -211,6 +217,9 @@ import type {
   ReorderListingPhotosData,
   ReorderListingPhotosErrors,
   ReorderListingPhotosResponses,
+  ReportMySpaceOccupiedData,
+  ReportMySpaceOccupiedErrors,
+  ReportMySpaceOccupiedResponses,
   ReportOverstayData,
   ReportOverstayErrors,
   ReportOverstayResponses,
@@ -1788,6 +1797,63 @@ export const extendMyHold = <ThrowOnError extends boolean = false>(
       },
     ],
     url: '/v1/bookings/{id}/extend',
+    ...options,
+  });
+
+export const getMyExtensionOptions = <ThrowOnError extends boolean = false>(
+  options: Options<GetMyExtensionOptionsData, ThrowOnError>,
+): RequestResult<GetMyExtensionOptionsResponses, GetMyExtensionOptionsErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetMyExtensionOptionsResponses,
+    GetMyExtensionOptionsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/bookings/{id}/extension',
+    ...options,
+  });
+
+export const extendMyStay = <ThrowOnError extends boolean = false>(
+  options: Options<ExtendMyStayData, ThrowOnError>,
+): RequestResult<ExtendMyStayResponses, ExtendMyStayErrors, ThrowOnError> =>
+  (options.client ?? client).post<ExtendMyStayResponses, ExtendMyStayErrors, ThrowOnError>({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/bookings/{id}/extension',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+export const reportMySpaceOccupied = <ThrowOnError extends boolean = false>(
+  options: Options<ReportMySpaceOccupiedData, ThrowOnError>,
+): RequestResult<ReportMySpaceOccupiedResponses, ReportMySpaceOccupiedErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    ReportMySpaceOccupiedResponses,
+    ReportMySpaceOccupiedErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/bookings/{id}/occupied',
     ...options,
   });
 
