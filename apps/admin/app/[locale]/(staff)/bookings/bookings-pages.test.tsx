@@ -126,6 +126,11 @@ describe('a booking', () => {
       'href',
       '/en/users/22222222-2222-4222-8222-222222222222',
     );
+    // Opening an account writes an audit line, so it is never prefetched.
+    expect(screen.getByRole('link', { name: 'Open the driver’s account' })).toHaveAttribute(
+      'data-prefetch',
+      'false',
+    );
     expect(screen.getByRole('button', { name: 'Cancel this booking…' })).toBeInTheDocument();
     expect(screen.getByText('No disputes.')).toBeInTheDocument();
     for (const time of screen.getAllByRole('time')) expect(time).toHaveAttribute('datetime');
@@ -344,6 +349,12 @@ describe('the payments page', () => {
     );
     const failed = screen.getByRole('table', { name: 'Refunds that failed' });
     expect(within(failed).getByText('2')).toBeInTheDocument();
+    // A row each, up to a full list: none is prefetched.
+    for (const table of [lost, open, failed]) {
+      for (const link of within(table).getAllByRole('link')) {
+        expect(link).toHaveAttribute('data-prefetch', 'false');
+      }
+    }
     expect(container.textContent).not.toMatch(/@|IKB/);
     await expectNoAxeViolations(container);
   });

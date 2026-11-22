@@ -99,8 +99,11 @@ export default async function BookingPage({ params }: Props) {
             <span className="block text-sm text-muted-foreground">
               <bdi>{booking.driver.email}</bdi>
             </span>
+            {/* Opening an account is an audit line (`user.viewed`): never prefetched, so only
+                a real visit can render it, whatever prefetching a later Next does. */}
             <Link
               href={`/users/${booking.driver.id}`}
+              prefetch={false}
               className="text-sm text-primary underline underline-offset-4 hover:decoration-2"
             >
               {t('openAccount')}

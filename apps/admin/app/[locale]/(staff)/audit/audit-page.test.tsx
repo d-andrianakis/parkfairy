@@ -78,6 +78,10 @@ describe('the audit log', () => {
       'href',
       `/en/listings/${ID}`,
     );
+    // One link per line, and a full page is 25 lines: none is prefetched.
+    for (const link of within(table).getAllByRole('link')) {
+      expect(link).toHaveAttribute('data-prefetch', 'false');
+    }
     expect(within(table).getAllByRole('time')[0]).toHaveAttribute(
       'datetime',
       '2026-11-15T10:00:00.000Z',
@@ -371,6 +375,10 @@ describe('the audit log', () => {
       'href',
       '/en/audit',
     );
+    // One per action, a list that grows: none is prefetched.
+    for (const link of within(filter).getAllByRole('link')) {
+      expect(link).toHaveAttribute('data-prefetch', 'false');
+    }
     expect(screen.getByText('Nothing has been recorded yet.')).toBeInTheDocument();
   });
 
@@ -384,6 +392,9 @@ describe('the audit log', () => {
       'href',
       '/en/audit?action=listing.approved&after=NEXT-PLACE',
     );
+    for (const link of within(pages).getAllByRole('link')) {
+      expect(link).toHaveAttribute('data-prefetch', 'false');
+    }
   });
 
   it('reads a mangled filter or place as the whole log, each on its own', async () => {

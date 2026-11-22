@@ -19,7 +19,11 @@ export function setPathname(pathname: string, search = '') {
 }
 
 type Href = string | { pathname: string; query?: Record<string, string> };
-type LinkProps = Omit<ComponentProps<'a'>, 'href'> & { href: Href; locale?: string };
+type LinkProps = Omit<ComponentProps<'a'>, 'href'> & {
+  href: Href;
+  locale?: string;
+  prefetch?: boolean | 'auto' | null;
+};
 
 function toPath(href: Href): string {
   if (typeof href === 'string') return href;
@@ -27,12 +31,16 @@ function toPath(href: Href): string {
   return query ? `${href.pathname}?${query}` : href.pathname;
 }
 
-/** Renders the URL next-intl would produce, without navigating (jsdom has no navigation). */
-export function Link({ href, locale = 'en', onClick, ...props }: LinkProps) {
+/**
+ * Renders the URL next-intl would produce, without navigating (jsdom has no navigation). A
+ * `prefetch` choice shows as `data-prefetch`, so tests can say which links are prefetched.
+ */
+export function Link({ href, locale = 'en', onClick, prefetch, ...props }: LinkProps) {
   const path = toPath(href);
   return (
     <a
       href={`/${locale}${path === '/' ? '' : path}`}
+      data-prefetch={prefetch === undefined ? undefined : String(prefetch)}
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
         onClick?.(event);
         event.preventDefault();

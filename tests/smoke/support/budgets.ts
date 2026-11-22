@@ -7,10 +7,16 @@ export const FIRST_VISIT = {
   requests: 40,
 };
 
-/** Loads a page cold and counts the compressed script bytes and requests it took. */
+/**
+ * Loads a page cold and counts the compressed script bytes and requests it took. `urls` lists what
+ * was asked for, so a test can say what a page must not fetch (prefetches, say).
+ */
 export async function measureFirstVisit(page: Page, url: string) {
   const scripts: Promise<number>[] = [];
+  const urls: string[] = [];
   let requests = 0;
+  // Everything asked for, finished or not; the budget counts what finished.
+  page.on('request', (request) => urls.push(request.url()));
   page.on('requestfinished', (request) => {
     requests++;
     if (request.resourceType() === 'script') {
@@ -19,5 +25,5 @@ export async function measureFirstVisit(page: Page, url: string) {
   });
   await page.goto(url, { waitUntil: 'networkidle' });
   const javascriptBytes = (await Promise.all(scripts)).reduce((sum, size) => sum + size, 0);
-  return { javascriptBytes, requests };
+  return { javascriptBytes, requests, urls };
 }

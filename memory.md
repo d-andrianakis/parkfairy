@@ -1303,12 +1303,21 @@ true })` (`lib/zod-jitless.ts`) must be the first import of every client compone
 - **2026-11-22 · Next refuses to build a version with a known advisory** (`SecurityFatalError` at
   `next build`). 16.4.3 hit it after 16.4.5 fixed seven advisories. Old commits stop building once
   an advisory lands, so you can't build an old commit for a baseline. Keep Next current.
-- **2026-11-22 · The staff queue's request budget depends on local data.** Each smoke run adds
-  listings to the dev database. Once the review queue fills a page (25), `/en/listings` prefetches
-  every visible link, and the nav links plus the first four listings twice (two `_rsc` keys).
-  That made 47 requests against the 40 budget, while a fresh database (as in CI) stays under. Before
-  calling it a regression, re-run against a freshly migrated and seeded database (set
-  `DATABASE_URL`, run `playwright test` directly).
+- **2026-11-22 · Staff lists don't prefetch their rows, pages or long filters.** Every visible
+  `<Link>` costs a prefetch (two requests: route tree, then segment; two `_rsc` keys), even without
+  a `loading.tsx`. A full 25-row queue made `/en/listings` 47 first-visit requests against the 40
+  budget, and the audit log's per-action filters 37. Only full queues show it: a fresh database (CI)
+  passed, while a dev database that piled up from smoke runs failed. So row, paging and audit-filter
+  links have `prefetch={false}` (26 and 22 requests now). The header nav and the four fixed status
+  filters keep it. `admin-app.smoke.ts` measures each list in a 4000 px tall window, because Next
+  prefetches only links in view and 720 px hides most of a full page. It allows only the sections
+  and `status=` filters among the prefetches, and requires at least one, which holds whatever the
+  data. A new staff list does the same.
+- **2026-11-22 · A link into an audited page is never prefetched.** Opening `/users/:id` writes
+  `user.viewed`. Today a prefetch can't render it: no PPR, no `loading.tsx`, so Next sends router
+  state only (`walk-tree-with-flight-router-state.js`). But `cacheComponents`/PPR, `prefetch={true}`,
+  `router.prefetch` or `dynamicOnHover` would render it and write a view nobody made. Such links say
+  `prefetch={false}` explicitly.
 
 - **A Better Auth after hook can't change a status by throwing.** The error replaces the body,
   but `dispatch` passes the original `status` on, so a rewritten 403 stays a 403 with the new

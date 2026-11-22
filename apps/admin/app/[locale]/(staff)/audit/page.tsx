@@ -85,8 +85,10 @@ export default async function AuditPage({
                   value === action && 'font-semibold',
                 )}
               >
+                {/* One per action, a list that grows with the log: not prefetched. */}
                 <Link
                   href={{ pathname: '/audit', query: value ? { action: value } : {} }}
+                  prefetch={false}
                   aria-current={value === action ? 'true' : undefined}
                 >
                   {value ? t(`audit.actions.${value}`) : t('audit.all')}
@@ -150,12 +152,17 @@ export default async function AuditPage({
           <nav aria-label={t('audit.pages')} className="mt-6 flex flex-wrap gap-2">
             {after ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={{ pathname: '/audit', query }}>{t('audit.first')}</Link>
+                <Link href={{ pathname: '/audit', query }} prefetch={false}>
+                  {t('audit.first')}
+                </Link>
               </Button>
             ) : null}
             {log.next ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={{ pathname: '/audit', query: { ...query, after: log.next } }}>
+                <Link
+                  href={{ pathname: '/audit', query: { ...query, after: log.next } }}
+                  prefetch={false}
+                >
                   {t('audit.next')}
                 </Link>
               </Button>
@@ -184,8 +191,13 @@ function TargetLink({ entry, t }: { entry: AuditEntry; t: Translator }) {
             : [null, 'audit.disputeLink']
           : [`/listings/${targetId}`, 'audit.listingLink'];
   if (!path) return <None />;
+  // One per line of the log, so no prefetch: a full page would cost 25+ requests.
   return (
-    <Link href={path} className="text-primary underline underline-offset-4 hover:decoration-2">
+    <Link
+      href={path}
+      prefetch={false}
+      className="text-primary underline underline-offset-4 hover:decoration-2"
+    >
       {t(key)}
     </Link>
   );

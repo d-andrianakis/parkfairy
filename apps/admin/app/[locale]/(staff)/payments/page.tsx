@@ -108,8 +108,10 @@ export default async function PaymentsPage({ params }: LocaleParams) {
                   {items.map((row) => (
                     <TableRow key={row.disputeId ?? row.bookingId}>
                       <TableHead scope="row" className="font-medium whitespace-normal">
+                        {/* No prefetch for rows: a full list would cost a request per row. */}
                         <Link
                           href={`/bookings/${row.bookingId}`}
+                          prefetch={false}
                           className="text-primary underline underline-offset-4 hover:decoration-2"
                         >
                           <bdi>{row.reference}</bdi>

@@ -116,8 +116,10 @@ export default async function OverstaysPage({
               {queue.reports.map((row) => (
                 <TableRow key={row.id}>
                   <TableHead scope="row" className="font-medium whitespace-normal">
+                    {/* No prefetch for rows and pages: a full page would cost 25+ requests. */}
                     <Link
                       href={`/overstays/${row.id}`}
+                      prefetch={false}
                       className="text-primary underline underline-offset-4 hover:decoration-2"
                     >
                       <bdi>{row.reference}</bdi>
@@ -142,14 +144,17 @@ export default async function OverstaysPage({
           <nav aria-label={t('overstays.pages')} className="mt-6 flex flex-wrap gap-2">
             {after ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={{ pathname: '/overstays', query: { status } }}>
+                <Link href={{ pathname: '/overstays', query: { status } }} prefetch={false}>
                   {t('overstays.first')}
                 </Link>
               </Button>
             ) : null}
             {queue.next ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={{ pathname: '/overstays', query: { status, after: queue.next } }}>
+                <Link
+                  href={{ pathname: '/overstays', query: { status, after: queue.next } }}
+                  prefetch={false}
+                >
                   {t('overstays.next')}
                 </Link>
               </Button>

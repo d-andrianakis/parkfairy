@@ -241,14 +241,17 @@ test('staff review a listing, send one back, approve another, and it is all in t
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Lax' });
     expect(cookie?.domain.startsWith('.')).toBe(false);
 
-    // What each page costs a first visit, in a browser of its own that has cached nothing.
+    // What each page costs a first visit, in a browser of its own that has cached nothing. The
+    // window is tall enough to show a whole page of rows: Next prefetches the links in view.
     const state = await context.storageState();
-    for (const path of ['/en/listings', `/en/listings/${sentBack.id}`, '/en/audit']) {
+    const lists = ['/en/listings', '/en/overstays', '/en/audit'];
+    for (const path of [...lists, `/en/listings/${sentBack.id}`]) {
       const cold = await browser.newContext({
         storageState: state,
         extraHTTPHeaders: { 'x-forwarded-for': visitorAddress() },
+        viewport: { width: 1280, height: 4000 },
       });
-      const { javascriptBytes, requests } = await measureFirstVisit(
+      const { javascriptBytes, requests, urls } = await measureFirstVisit(
         await cold.newPage(),
         admin(path),
       );
@@ -259,6 +262,22 @@ test('staff review a listing, send one back, approve another, and it is all in t
       });
       expect(javascriptBytes, path).toBeLessThan(FIRST_VISIT.javascriptBytes);
       expect(requests, path).toBeLessThan(FIRST_VISIT.requests);
+      // A list prefetches only the sections and its fixed status filters, never its rows, pages
+      // or the audit log's filters: those grow with the data, and the budget above would only see
+      // them once a queue is that long. (A detail page has a fixed few links, so it isn't checked.)
+      if (lists.includes(path)) {
+        const prefetches = urls.filter((url) => new URL(url).searchParams.has('_rsc'));
+        const unexpected = prefetches.filter((url) => {
+          const { pathname, searchParams } = new URL(url);
+          const query = [...searchParams.keys()].filter((key) => key !== '_rsc');
+          return !(
+            /^\/(en|el)(\/(listings|bookings|payments|overstays|users|audit))?$/.test(pathname) &&
+            query.every((key) => key === 'status')
+          );
+        });
+        expect(prefetches.length, `${path} prefetches its sections`).toBeGreaterThan(0);
+        expect(unexpected, path).toEqual([]);
+      }
     }
 
     await staff.goto(admin('/en/listings'));

@@ -93,8 +93,16 @@ describe('the overstays page', () => {
       'href',
       `/en/overstays/${ID}`,
     );
+    // A full page is 25 rows: no prefetch for them, only for the filters.
+    expect(within(row).getByRole('link', { name: 'K7M4-Q2ZD' })).toHaveAttribute(
+      'data-prefetch',
+      'false',
+    );
     expect(within(row).getByText('Γκαράζ Ερμού')).toHaveAttribute('lang', 'el');
     expect(screen.getByRole('link', { name: 'Open', current: true })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open', current: true })).not.toHaveAttribute(
+      'data-prefetch',
+    );
     await expectNoAxeViolations(container);
   });
 
@@ -107,8 +115,14 @@ describe('the overstays page', () => {
       }),
     );
     expect(loadOverstays).toHaveBeenCalledWith('resolved', `1700000000000_${ID}`);
-    expect(screen.getByRole('link', { name: 'First page' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Next page' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'First page' })).toHaveAttribute(
+      'data-prefetch',
+      'false',
+    );
+    expect(screen.getByRole('link', { name: 'Next page' })).toHaveAttribute(
+      'data-prefetch',
+      'false',
+    );
     vi.mocked(loadOverstays).mockClear();
     await show(
       OverstaysPage({ params: params(), searchParams: search({ status: 'nonsense', after: 'x' }) }),

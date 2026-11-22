@@ -160,6 +160,30 @@ describe('the queue', () => {
     );
   });
 
+  it('prefetches the filters, but neither the rows nor the pages (a full page is 25 links)', async () => {
+    vi.mocked(loadQueue).mockResolvedValue({ listings: [item()], next: 'NEXT-PLACE' });
+    const place = adminCursor(new Date('2026-11-10T09:30:00.000Z'), ID);
+    await show(
+      QueuePage({
+        params: params(),
+        searchParams: Promise.resolve({ status: 'in_review', after: place }),
+      }),
+    );
+    const table = screen.getByRole('table', { name: 'Listings, status: Waiting for review' });
+    expect(within(table).getByRole('link', { name: 'Γκαράζ Ερμού' })).toHaveAttribute(
+      'data-prefetch',
+      'false',
+    );
+    const pages = screen.getByRole('navigation', { name: 'Pages' });
+    for (const link of within(pages).getAllByRole('link')) {
+      expect(link).toHaveAttribute('data-prefetch', 'false');
+    }
+    const filter = screen.getByRole('navigation', { name: 'Listing status' });
+    for (const link of within(filter).getAllByRole('link')) {
+      expect(link).not.toHaveAttribute('data-prefetch');
+    }
+  });
+
   it('reads a mangled address as the default, not an error', async () => {
     vi.mocked(loadQueue).mockResolvedValue({ listings: [], next: null });
     await show(

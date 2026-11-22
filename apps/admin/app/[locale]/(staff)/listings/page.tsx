@@ -114,8 +114,11 @@ export default async function QueuePage({
               {queue.listings.map((listing) => (
                 <TableRow key={listing.id}>
                   <TableHead scope="row" className="font-medium whitespace-normal">
+                    {/* A page of rows would cost a page of prefetches on every first visit
+                        (25 links, each fetched twice), for routes that are dynamic anyway. */}
                     <Link
                       href={`/listings/${listing.id}`}
+                      prefetch={false}
                       lang={listing.name ? listing.contentLocale : undefined}
                       className="text-primary underline underline-offset-4 hover:decoration-2"
                     >
@@ -151,12 +154,17 @@ export default async function QueuePage({
           <nav aria-label={t('queue.pages')} className="mt-6 flex flex-wrap gap-2">
             {after ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={{ pathname: '/listings', query: { status } }}>{t('queue.first')}</Link>
+                <Link href={{ pathname: '/listings', query: { status } }} prefetch={false}>
+                  {t('queue.first')}
+                </Link>
               </Button>
             ) : null}
             {queue.next ? (
               <Button asChild variant="outline" size="sm">
-                <Link href={{ pathname: '/listings', query: { status, after: queue.next } }}>
+                <Link
+                  href={{ pathname: '/listings', query: { status, after: queue.next } }}
+                  prefetch={false}
+                >
                   {t('queue.next')}
                 </Link>
               </Button>
