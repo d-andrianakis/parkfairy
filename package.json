@@ -31,9 +31,9 @@
     }
   },
   "devDependencies": {
-    "@playwright/mcp": "0.0.83",
-    "prettier": "3.9.10",
-    "turbo": "2.11.10",
+    "@playwright/mcp": "0.0.86",
+    "prettier": "3.10.1",
+    "turbo": "2.11.13",
     "typescript": "6.0.3"
   }
 }

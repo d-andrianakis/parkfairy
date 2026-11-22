@@ -22,13 +22,13 @@
   },
   "dependencies": {
     "@parkfairy/contracts": "workspace:*",
-    "stripe": "23.0.1"
+    "stripe": "23.2.0"
   },
   "devDependencies": {
     "@parkfairy/config": "workspace:*",
     "@types/node": "24.19.2",
     "eslint": "9.39.5",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.1"
   }
 }

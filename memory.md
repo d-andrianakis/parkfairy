@@ -1293,6 +1293,22 @@ true })` (`lib/zod-jitless.ts`) must be the first import of every client compone
   `browser_run_code_unsafe` is in the core tool set and can't be turned off from
   `.mcp.json`. It runs code in the server's Node process, past the origin and file limits.
   We chose to keep it but approve each call by hand. Never allow-list it.
+- **2026-11-22 · `tests/smoke` lists `playwright-core` itself, at `@playwright/test`'s version.**
+  Every `@playwright/mcp` release depends on a Playwright _alpha_, which pnpm hoists to the root.
+  `@axe-core/playwright` only peers on `playwright-core`, so without a copy of its own it took the
+  alpha and `AxeBuilder({ page })` stopped typechecking (two `Page` types). Bump it with
+  `@playwright/test`.
+- **2026-11-22 · `@types/node` follows the Node runtime major (24), not the newest.** Dependabot ignores
+  its majors (`.github/dependabot.yml`); raise it together with `.nvmrc` and `engines`.
+- **2026-11-22 · Next refuses to build a version with a known advisory** (`SecurityFatalError` at
+  `next build`). 16.4.3 hit it after 16.4.5 fixed seven advisories. Old commits stop building once
+  an advisory lands, so you can't build an old commit for a baseline. Keep Next current.
+- **2026-11-22 · The staff queue's request budget depends on local data.** Each smoke run adds
+  listings to the dev database. Once the review queue fills a page (25), `/en/listings` prefetches
+  every visible link, and the nav links plus the first four listings twice (two `_rsc` keys).
+  That made 47 requests against the 40 budget, while a fresh database (as in CI) stays under. Before
+  calling it a regression, re-run against a freshly migrated and seeded database (set
+  `DATABASE_URL`, run `playwright test` directly).
 
 - **A Better Auth after hook can't change a status by throwing.** The error replaces the body,
   but `dispatch` passes the original `status` on, so a rewritten 403 stays a 403 with the new

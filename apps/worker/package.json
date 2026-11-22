@@ -17,7 +17,7 @@
     "@parkfairy/database": "workspace:*",
     "@parkfairy/email": "workspace:*",
     "@parkfairy/payments": "workspace:*",
-    "bullmq": "6.5.0",
+    "bullmq": "6.7.8",
     "drizzle-orm": "0.45.4",
     "ioredis": "6.0.0",
     "pino": "10.4.0",
@@ -30,6 +30,6 @@
     "pino-pretty": "13.2.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.1"
   }
 }
