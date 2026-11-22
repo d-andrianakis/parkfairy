@@ -376,6 +376,8 @@ describe('a listing’s managers (#69–#71)', () => {
     const gone = [
       ['get', `/owner/listings/${id}/owners`, undefined],
       ['get', `/owner/listings/${id}`, undefined],
+      // Prices are the owners' (5A.6): nor is a suggested one a manager's to ask for.
+      ['get', `/owner/listings/${id}/price-suggestion`, undefined],
       ['patch', `/owner/listings/${id}/location`, { name: 'Changed by a manager' }],
       [
         'put',

@@ -5,6 +5,7 @@ import {
   createConfig,
   getListingHoursExceptions,
   getListingOwners,
+  getListingPriceSuggestion,
   getManagedListings,
   getOtherOwnerListings,
   getOwnerListing,
@@ -19,6 +20,7 @@ import {
   type OwnerOtherListings,
   type OwnerPayouts,
   type OwnerProfile,
+  type PriceSuggestion,
 } from '@parkfairy/api-client';
 import { headers } from 'next/headers';
 import { cache } from 'react';
@@ -142,3 +144,16 @@ export const loadOtherListings = cache(
     }
   },
 );
+
+/**
+ * The prices step's suggestion (5A.6), or null: none nearby, or the API could not answer. A hint
+ * only, so a failure just leaves it out.
+ */
+export const loadPriceSuggestion = cache(async (id: string): Promise<PriceSuggestion | null> => {
+  try {
+    const { data } = await getListingPriceSuggestion({ ...(await request()), path: { id } });
+    return data?.suggestion ?? null;
+  } catch {
+    return null;
+  }
+});

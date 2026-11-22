@@ -1,3 +1,4 @@
+import type { PriceSuggestion } from '@parkfairy/contracts';
 import {
   ACCOUNT_STEPS,
   type ListingStep,
@@ -23,7 +24,7 @@ import { StepShell } from '@/components/owner/step-shell';
 import { SubmitListing } from '@/components/owner/submit-listing';
 import { routing } from '@/i18n/routing';
 import { isListingStep } from '@/lib/owner';
-import { loadOtherListings, loadOwnerListing } from '@/lib/owner.server';
+import { loadOtherListings, loadOwnerListing, loadPriceSuggestion } from '@/lib/owner.server';
 import { requireSession } from '@/lib/session';
 
 interface StepPageProps {
@@ -53,10 +54,12 @@ function StepForm({
   listing,
   step,
   others,
+  suggestion,
 }: {
   listing: OwnerListing;
   step: Exclude<ListingStep, 'review'>;
   others: Others;
+  suggestion: PriceSuggestion | null;
 }) {
   switch (step) {
     case 'location':
@@ -78,7 +81,7 @@ function StepForm({
         />
       );
     case 'prices':
-      return <PricesForm listing={listing} />;
+      return <PricesForm listing={listing} suggestion={suggestion} />;
     case 'photos':
       return <PhotosStep listing={listing} />;
     case 'proof':
@@ -91,10 +94,12 @@ export default async function ListingStepPage({ params }: StepPageProps) {
   if (!isListingStep(step)) notFound();
   await requireSession(`/owner/listings/${id}/${step}`);
 
-  // Only the hours step needs the owner's other listings, to offer them its week.
-  const [listing, others] = await Promise.all([
+  // Only the hours step needs the owner's other listings, to offer them its week, and only the
+  // prices step a suggested price (5A.6).
+  const [listing, others, suggestion] = await Promise.all([
     loadOwnerListing(id),
     step === 'hours' ? loadOtherListings(id) : Promise.resolve([]),
+    step === 'prices' ? loadPriceSuggestion(id) : Promise.resolve(null),
   ]);
   if (listing === 'not-found') notFound();
   const t = await getTranslations({
@@ -142,7 +147,7 @@ export default async function ListingStepPage({ params }: StepPageProps) {
           ) : null}
         </>
       ) : (
-        <StepForm listing={listing} step={step} others={others} />
+        <StepForm listing={listing} step={step} others={others} suggestion={suggestion} />
       )}
     </StepShell>
   );

@@ -1,5 +1,5 @@
 import { LISTING_STEPS, type OwnerOtherListings } from '@parkfairy/contracts';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import {
   loadOwnerClosures,
   loadOwnerListing,
   loadOwnerProfile,
+  loadPriceSuggestion,
 } from '@/lib/owner.server';
 import { requireSession } from '@/lib/session';
 import { LISTING_ID, listingFixture, profileFixture, progressFixture } from '@/test/owner-fixtures';
@@ -24,6 +25,7 @@ vi.mock('@/lib/owner.server', () => ({
   loadOwnerListing: vi.fn(),
   loadOwnerProfile: vi.fn(),
   loadOtherListings: vi.fn(() => Promise.resolve([])),
+  loadPriceSuggestion: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock('@/lib/session', () => ({
   requireSession: vi.fn(() => Promise.resolve()),
@@ -171,6 +173,24 @@ describe('a listing’s step page', () => {
     vi.mocked(loadOtherListings).mockClear();
     await stepPage('prices', listingFixture());
     expect(loadOtherListings).not.toHaveBeenCalled();
+  });
+
+  it('asks for a suggested price only on the prices step, and shows it there (5A.6)', async () => {
+    vi.mocked(loadPriceSuggestion).mockClear();
+    await stepPage('hours', listingFixture());
+    expect(loadPriceSuggestion).not.toHaveBeenCalled();
+    cleanup();
+    vi.mocked(loadPriceSuggestion).mockResolvedValueOnce({
+      basis: 'nearby',
+      listings: 5,
+      hourlyRate: { amountMinor: 300, currency: 'EUR' },
+      dailyMax: null,
+    });
+    await stepPage('prices', listingFixture());
+    expect(loadPriceSuggestion).toHaveBeenCalledWith(LISTING_ID);
+    expect(screen.getByRole('region', { name: 'Prices nearby' })).toHaveTextContent(
+      '€3.00 an hour',
+    );
   });
 
   it('points from the weekly hours to closures and special hours', async () => {

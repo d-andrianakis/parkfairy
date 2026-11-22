@@ -254,6 +254,59 @@
         ]
       }
     },
+    "/v1/parking/earnings-estimate": {
+      "get": {
+        "operationId": "getEarningsEstimate",
+        "parameters": [
+          {
+            "name": "area",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "syntagma",
+                "monastiraki",
+                "kolonaki",
+                "koukaki",
+                "piraeusPort",
+                "glyfada",
+                "marousi",
+                "athensAirport",
+                "thessalonikiCentre",
+                "ladadika",
+                "thessalonikiAirport"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarningsEstimateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "parking"
+        ]
+      }
+    },
     "/v1/parking/search": {
       "get": {
         "operationId": "searchParking",
@@ -1380,6 +1433,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/v1/owner/listings/{id}/price-suggestion": {
+      "get": {
+        "operationId": "getListingPriceSuggestion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerPriceSuggestion"
                 }
               }
             }
@@ -13066,6 +13174,121 @@
         },
         "required": [
           "places"
+        ],
+        "additionalProperties": false
+      },
+      "PriceSuggestionBasis": {
+        "type": "string",
+        "enum": [
+          "nearby",
+          "area"
+        ]
+      },
+      "PriceSuggestion": {
+        "type": "object",
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/PriceSuggestionBasis"
+          },
+          "listings": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 9007199254740991
+          },
+          "hourlyRate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "dailyMax": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              }
+            ]
+          }
+        },
+        "required": [
+          "basis",
+          "listings",
+          "hourlyRate",
+          "dailyMax"
+        ],
+        "additionalProperties": false
+      },
+      "OwnerPriceSuggestion": {
+        "type": "object",
+        "properties": {
+          "suggestion": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PriceSuggestion"
+              }
+            ]
+          }
+        },
+        "required": [
+          "suggestion"
+        ],
+        "additionalProperties": false
+      },
+      "EarningsEstimateQuery": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/AreaId"
+          }
+        },
+        "required": [
+          "area"
+        ],
+        "additionalProperties": false
+      },
+      "EarningsEstimate": {
+        "type": "object",
+        "properties": {
+          "windowDays": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991
+          },
+          "bookedMinutesPerDay": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "hourlyRate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "commissionBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "windowDays",
+          "bookedMinutesPerDay",
+          "hourlyRate",
+          "commissionBps"
+        ],
+        "additionalProperties": false
+      },
+      "EarningsEstimateResponse": {
+        "type": "object",
+        "properties": {
+          "estimate": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EarningsEstimate"
+              }
+            ]
+          }
+        },
+        "required": [
+          "estimate"
         ],
         "additionalProperties": false
       },

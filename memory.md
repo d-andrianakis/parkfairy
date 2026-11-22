@@ -2259,3 +2259,31 @@ Our readings for 5A.5, extending a stay under way (2026-11-22), not asked; chang
   Build it `CONCURRENTLY` outside the runner before a big production table.
 - **2026-11-22 · Watch:** `admin-moderation.integration.test.ts` "is never on yourself or on staff" timed out at 5 s once under the
   full parallel run (it signs up and enrols several staff accounts); passes alone.
+
+Our readings for 5A.6, suggested pricing and the earnings estimator (2026-11-22). Asked of the product owner: the suggestion is
+**the median of live listings nearby** (1 km, else the area), and the estimator uses **the area's real occupancy**, a GET form on
+the home page and the /owner landing. The rest is ours; change any that are wrong:
+
+- **Advice from public figures only, never applied.** The suggestion reads published listings' own prices, in the listing's
+  currency, its own row left out, from 3+ listings of 3+ owners (`PRICE_INSIGHT_MIN_LISTINGS`; an unowned listing, the demo
+  data's, counts as its own owner). The owner presses "Use these prices" to fill the fields; nothing is saved until the step is.
+- **An area's occupancy is a competitor's business, so the estimate says as little as it can.** The security review showed an
+  exact per-area figure with an exact listing count and a city fallback gave one garage's bookings away: by dominance (most of
+  the stays at one listing), by subtraction (the city's total less the other areas'), or by watching the answer change the hour
+  a listing went live or away. So: it speaks only from 10+ stays (`ESTIMATE_MIN_BOOKINGS`) whose listings belong to 3+ owners,
+  none with over half the booked time (`ESTIMATE_MAX_OWNER_SHARE`); **no fallback to the city**; minutes a day to the half
+  hour (`ESTIMATE_MINUTES_STEP`) and **no count of listings**; one answer per area per UTC day (the window is whole days, the
+  API caches until midnight). Left: an owner of some of an area's listings can still subtract their own; the cap bounds what is
+  left. Changing any of this needs the same review again.
+- **The figure is hourly pricing only** (minutes × median rate × 30 days, less the commission now, rounded down to the euro),
+  so daily caps and long-stay discounts, which only lower it, are left out and the page says so. Whole euros on the headline:
+  cents would claim a precision it lacks.
+- **The answer is a fragment of a GET form** (`#estimate`, `tabIndex=-1`): the browser moves the focus there after the reload,
+  with or without JavaScript. Axe can't run in a context with JavaScript off (Playwright's evaluate hangs until the test times
+  out), so the no-script smoke test checks reflow and focus and leaves axe to `accessibility.smoke.ts`.
+- **A smoke `beforeAll` runs once per worker**: a spec that inserts shared rows there needs `describe.configure({ mode:
+'serial' })`, or the rows go in once per worker (the first run counted six listings for three). It also clears what a run
+  stopped early left (`removeMarket('smoke-market')`).
+- **Caches stack:** the web's `unstable_cache` (1 h, on disk in `.next/cache`, served stale while it refreshes) over the API's
+  day. An area asked about locally before the smoke market exists can answer "too little" to the next run for a while; clear
+  `.next/cache` if `pricing-help.smoke.ts` says so. A commission change reaches the estimate by the next day.

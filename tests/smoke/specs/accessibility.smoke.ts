@@ -19,6 +19,9 @@ const publicPages = [
   '/verify-email?token=not-a-real-token',
   '/no-such-page',
   '/owner',
+  // The earnings estimator's answer (5A.6): a figure, "too little" or "unavailable", all in words.
+  '?area=kolonaki&spaces=2',
+  '/owner?area=glyfada&spaces=5',
   // An invitation to co-own a listing, opened signed out (#56).
   '/owner/invite',
   // Public catalogue (demo listings from pnpm db:seed).

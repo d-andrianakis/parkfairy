@@ -1384,6 +1384,34 @@ export type PlaceList = {
   places: Array<Place>;
 };
 
+export type PriceSuggestionBasis = 'nearby' | 'area';
+
+export type PriceSuggestion = {
+  basis: PriceSuggestionBasis;
+  listings: number;
+  hourlyRate: Money;
+  dailyMax: Money | null;
+};
+
+export type OwnerPriceSuggestion = {
+  suggestion: PriceSuggestion | null;
+};
+
+export type EarningsEstimateQuery = {
+  area: AreaId;
+};
+
+export type EarningsEstimate = {
+  windowDays: number;
+  bookedMinutesPerDay: number;
+  hourlyRate: Money;
+  commissionBps: number;
+};
+
+export type EarningsEstimateResponse = {
+  estimate: EarningsEstimate | null;
+};
+
 export type SavedVehicle = {
   id: string;
   plate: string;
@@ -1538,6 +1566,39 @@ export type GetFeaturedParkingResponses = {
 
 export type GetFeaturedParkingResponse =
   GetFeaturedParkingResponses[keyof GetFeaturedParkingResponses];
+
+export type GetEarningsEstimateData = {
+  body?: never;
+  path?: never;
+  query: {
+    area:
+      | 'syntagma'
+      | 'monastiraki'
+      | 'kolonaki'
+      | 'koukaki'
+      | 'piraeusPort'
+      | 'glyfada'
+      | 'marousi'
+      | 'athensAirport'
+      | 'thessalonikiCentre'
+      | 'ladadika'
+      | 'thessalonikiAirport';
+  };
+  url: '/v1/parking/earnings-estimate';
+};
+
+export type GetEarningsEstimateErrors = {
+  400: ErrorResponse;
+};
+
+export type GetEarningsEstimateError = GetEarningsEstimateErrors[keyof GetEarningsEstimateErrors];
+
+export type GetEarningsEstimateResponses = {
+  200: EarningsEstimateResponse;
+};
+
+export type GetEarningsEstimateResponse =
+  GetEarningsEstimateResponses[keyof GetEarningsEstimateResponses];
 
 export type SearchParkingData = {
   body?: never;
@@ -1971,6 +2032,30 @@ export type CopyListingHoursExceptionsResponses = {
 
 export type CopyListingHoursExceptionsResponse =
   CopyListingHoursExceptionsResponses[keyof CopyListingHoursExceptionsResponses];
+
+export type GetListingPriceSuggestionData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/price-suggestion';
+};
+
+export type GetListingPriceSuggestionErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type GetListingPriceSuggestionError =
+  GetListingPriceSuggestionErrors[keyof GetListingPriceSuggestionErrors];
+
+export type GetListingPriceSuggestionResponses = {
+  200: OwnerPriceSuggestion;
+};
+
+export type GetListingPriceSuggestionResponse =
+  GetListingPriceSuggestionResponses[keyof GetListingPriceSuggestionResponses];
 
 export type SaveListingPricesData = {
   body: ListingPricesInput;

@@ -511,6 +511,70 @@ describe('PricesForm', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  describe('the suggested price (5A.6)', () => {
+    const eur = (amountMinor: number) => ({ amountMinor, currency: 'EUR' as const });
+    const suggestion = {
+      basis: 'nearby' as const,
+      listings: 7,
+      hourlyRate: eur(260),
+      dailyMax: eur(1_800),
+    };
+
+    it('says what nearby listings charge, and fills the fields only when asked', async () => {
+      const { container } = renderInSubtree(
+        <PricesForm listing={listingFixture()} suggestion={suggestion} />,
+      );
+      const box = screen.getByRole('region', { name: 'Prices nearby' });
+      expect(box).toHaveTextContent(
+        '7 live listings within 1 km typically charge €2.60 an hour, and at most €18.00 a day.',
+      );
+      // Nothing applied by itself.
+      expect(screen.getByLabelText('Hourly rate (€)')).toHaveValue('');
+      const use = within(box).getByRole('button', { name: 'Use these prices' });
+      await userEvent.click(use);
+      expect(screen.getByLabelText('Hourly rate (€)')).toHaveValue('2.60');
+      expect(screen.getByLabelText(/Daily maximum/)).toHaveValue('18.00');
+      // Said, with the focus left where it was; and nothing saved yet.
+      expect(use).toHaveFocus();
+      expect(
+        await screen.findByText('Filled in €2.60 an hour and €18.00 a day. Save to keep them.'),
+      ).toBeInTheDocument();
+      expect(save).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('radio', { name: 'Moderate' }));
+      await userEvent.click(continueButton());
+      await waitFor(() => expect(save).toHaveBeenCalledOnce());
+      expect(body()).toMatchObject({ hourlyRateMinor: 260, dailyMaxMinor: 1_800 });
+      await expectNoAxeViolations(container);
+    });
+
+    it('names the area when the listings are its, and leaves a cap it has none for', async () => {
+      renderInSubtree(
+        <PricesForm
+          listing={listingFixture({
+            location: { ...listingFixture().location, areaId: 'kolonaki' },
+          })}
+          suggestion={{ ...suggestion, basis: 'area', listings: 3, dailyMax: null }}
+        />,
+        { locale: 'el' },
+      );
+      const box = screen.getByRole('region', { name: 'Τιμές στη γειτονιά' });
+      expect(box).toHaveTextContent(
+        /Οι 3 δημοσιευμένοι χώροι στην περιοχή Κολωνάκι χρεώνουν συνήθως 2,60\s€ την ώρα\./,
+      );
+      expect(box).not.toHaveTextContent('την ημέρα');
+      await userEvent.type(screen.getByLabelText(/Ανώτατη τιμή ανά ημέρα/), '20');
+      await userEvent.click(within(box).getByRole('button', { name: 'Χρήση αυτής της τιμής' }));
+      expect(screen.getByLabelText(/Τιμή ανά ώρα/)).toHaveValue('2,60');
+      // The owner's own cap stays.
+      expect(screen.getByLabelText(/Ανώτατη τιμή ανά ημέρα/)).toHaveValue('20');
+    });
+
+    it('shows nothing without one', () => {
+      renderInSubtree(<PricesForm listing={listingFixture()} suggestion={null} />);
+      expect(screen.queryByRole('region', { name: 'Prices nearby' })).not.toBeInTheDocument();
+    });
+  });
+
   it('reveals each special price only when asked for', async () => {
     renderInSubtree(<PricesForm listing={listingFixture()} />);
     expect(screen.queryByLabelText('Weekend hourly rate (€)')).not.toBeInTheDocument();

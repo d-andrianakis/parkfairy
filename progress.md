@@ -1983,8 +1983,54 @@ only (#46).
   - [ ] Native speaker: `Booking.extend*`, `extendsNote`, `extendedBy`, `extendOption`, `extendTakenNow`,
         `BookingErrors.EXTENSION_*`. Questions: «τις/τη {time}» before an hour of 01 or 13; «Παράταση» or «Επέκταση»;
         «λεπτά ακόμη» for 120 and 240 minutes, or hours
-- [ ] **5A.6 Suggested pricing and the landing-page earnings estimator (M);** fixes the stale "Online
-      booking is coming soon" copy
+- [~] **5A.6 Suggested pricing and the landing-page earnings estimator (M, 2026-11-22):** on the prices step,
+  the median hourly rate (and daily maximum, when 3+ have one) of live listings within 1 km of the pin, else
+  in its area, from 3+ listings of 3+ owners, the listing itself left out; filled in only on a press
+  (`GET /owner/listings/:id/price-suggestion`, owners and co-owners, not managers). On the home page and the
+  /owner landing, a GET form (area, 1–20 spaces) answering at `#estimate` with about a month's earnings from
+  the area's real bookings over the last 90 whole days (minutes booked a day per active space, to the half
+  hour, × the median rate × 30, less the commission now), every assumption shown and "not a promise"
+  (`GET /parking/earnings-estimate`, public). It speaks only with 10+ stays from 3+ owners with bookings,
+  none over half the booked time; no city fallback, no listing count, one answer per area per UTC day
+  (security review). The stale "coming soon" and "when online booking opens" copy is rewritten. No migration
+  - [x] **Implemented** behind the API's authorization rules (the suggestion is the owners' own listing only;
+        another's, a manager's, a bad id: the same 404)
+  - [x] **Unit tests:** contracts (`price-insights.test.ts`), the service's cache (`price-insights.service.test.ts`),
+        the controller; web (`earnings-estimator.test.tsx` in both languages with axe on every state, the
+        suggestion in `steps.test.tsx`, the step page, `loadEarningsEstimate` keeping no failure in the cache);
+        integration (`price-insights.integration.test.ts`, 15: the route's 401/404, the radius, the status and
+        currency, the listing left out, area fallback, owners, the window and its clipping at both ends, spaces
+        made late, exactly 10 stays, one dominant owner, owners with bookings, no borrowing, kept until midnight;
+        the manager's 404 in `listing-managers.integration.test.ts`). Deliberate breaks of the dominance rule and
+        of the contributing owners were each caught
+  - [x] **Smoke test:** `pricing-help.smoke.ts` (the new copy, the estimate through the form, focus on the answer,
+        no count shown, Greek at 320 px without JavaScript, a bad link, an unknown area's 400, the suggestion
+        filled in by a press); both estimator answers in `accessibility.smoke.ts`
+  - [x] **Security** review: fixed the Medium (one garage's occupancy readable by dominance, by area minus city,
+        or by timing a listing's coming and going): contributing owners and a dominance cap, no city fallback,
+        coarser figures, daily answers. Open: an insider who owns some of an area's listings still subtracts
+        their own (the cap limits what is left); unowned listings count as owners of their own (demo data only)
+  - [x] **Performance** review: nothing high. Fixed: /owner starts the estimate with its other reads, one
+        computation per area a day, the cache's failure race. Open: no index on `parking_locations.area_id`
+        (a scan of published listings per uncached area query); the occupancy plan at a million bookings is
+        unmeasured; the web's `unstable_cache` (1 h) sits on top of the API's day; the prices step's JS budget
+  - [x] **Accessibility** review: fixed the focus ring in forced colours, "choose an area" tied to the field
+        (`aria-invalid`, described by it), no heading over the whole prices form, axe on every answer state,
+        focus on the answer without JavaScript
+  - [x] **i18n** review: fixed the plural "keep them", one sentence with the cap inside, «ανώτατη τιμή ανά
+        ημέρα» as the field says, «δημοσιευμένοι» for live, «το 10%», plural days, the comma before «και»,
+        "typically charge" for the median in both places
+  - [x] **Contracts & docs:** OpenAPI and client regenerated (stable), no migration, memory.md
+  - [x] **The gate** (2026-11-22): `format:check`, `lint`, `typecheck`, `build`, `db:migrate` twice, `db:generate`
+        (no changes), `api:generate` (stable), `pnpm test` (all green) and `test:smoke` (327 passed, 4 skipped)
+  - [ ] **Open** (from the test review, small): radius and two-caps boundaries, an inactive space, unit tests of
+        `loadPriceSuggestion` and `readEstimator`, a signed-out 401 for the suggestion in `security.smoke.ts`
+  - [ ] Manual NVDA and VoiceOver: landing on `#estimate` after a reload (Safari's fragment focus; is the figure
+        read, or only the heading?), the same values sent twice, the "filled in" status in Greek, the optgroups
+  - [ ] Lawyer (#18): the estimator's wording ("an illustration … not a promise")
+  - [ ] Native speaker: `Estimator.*`, `Owner.prices.suggestion*`, `useSuggestion`, `Home.steps.park.text`,
+        `Home.accountText`. Questions: «Πόσα θα μπορούσε να σας αποφέρει ο χώρος σας;»; «χρεώνουν συνήθως» for a
+        median; «στην περιοχή Αεροδρόμιο Θεσσαλονίκης»; «Υπολογισμός» for Estimate
 - [ ] **5A.7 Calendar sync (L):** iCal export, per-space blocks, iCal import (SSRF-safe fetch)
 - [ ] **5A.8 Request-to-book (L, money):** manual capture, `requested` / `declined`, 24 h window
 - [ ] **5A.9 Ratings and reviews, both directions (L):** mutual reveal (#89), moderation

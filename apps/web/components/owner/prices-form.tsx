@@ -14,11 +14,12 @@ import {
   LONG_STAY_DISCOUNTS_MAX,
   type OwnerListing,
   PRICE_LABEL_MAX,
+  type PriceSuggestion,
 } from '@parkfairy/contracts';
 import { Button } from '@parkfairy/ui/components/button';
 import { FieldGroup, FieldLegend, FieldSet } from '@parkfairy/ui/components/field';
 import { Plus, Trash2 } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { type FormEvent, useRef, useState } from 'react';
 
 import { FormError } from '@/components/form-error';
@@ -34,6 +35,7 @@ import { WRAPPING_BUTTON } from '@/lib/wrapping-button';
 
 import { CheckboxField, ChoiceField, SelectField, SelectOption, useOptionalLabel } from './fields';
 import { useFocusAfterRender, useStepNavigation } from './navigation';
+import { PriceSuggestionBox } from './price-suggestion';
 import { StepActions } from './step-actions';
 
 interface DatedRow {
@@ -55,9 +57,17 @@ type Errors = Record<string, string>;
 /** Money the owner must give: empty and malformed both fail. */
 const required = (text: string) => parseMoney(text) ?? -1;
 
-export function PricesForm({ listing }: { listing: OwnerListing }) {
+export function PricesForm({
+  listing,
+  suggestion = null,
+}: {
+  listing: OwnerListing;
+  /** What live listings nearby charge (5A.6), if enough of them do. */
+  suggestion?: PriceSuggestion | null;
+}) {
   const t = useTranslations('Owner.prices');
   const locale = useLocale();
+  const format = useFormatter();
   const go = useStepNavigation();
   const message = useValidationMessage();
   const ownerError = useOwnerError();
@@ -163,6 +173,28 @@ export function PricesForm({ listing }: { listing: OwnerListing }) {
     go(destination === 'next' && next ? listingStepHref(listing.id, next) : '/owner');
   }
 
+  /** Copies the suggestion into the fields, and says so: the focus stays on the button. */
+  function useSuggested(chosen: PriceSuggestion) {
+    const money = ({ amountMinor, currency }: PriceSuggestion['hourlyRate']) =>
+      format.number(amountMinor / 100, { style: 'currency', currency });
+    setHourly(moneyText(chosen.hourlyRate.amountMinor, locale));
+    if (chosen.dailyMax) setDailyMax(moneyText(chosen.dailyMax.amountMinor, locale));
+    setErrors((found) =>
+      Object.fromEntries(
+        Object.entries(found).filter(
+          ([path]) => path !== 'hourlyRateMinor' && path !== 'dailyMaxMinor',
+        ),
+      ),
+    );
+    announce(
+      t('suggestionUsed', {
+        cap: chosen.dailyMax ? 'yes' : 'no',
+        hourly: money(chosen.hourlyRate),
+        daily: chosen.dailyMax ? money(chosen.dailyMax) : '',
+      }),
+    );
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     void save('next');
@@ -173,6 +205,13 @@ export function PricesForm({ listing }: { listing: OwnerListing }) {
       <FieldGroup>
         {invalid.region}
         {region}
+        {suggestion ? (
+          <PriceSuggestionBox
+            suggestion={suggestion}
+            areaId={listing.location.areaId}
+            onUse={useSuggested}
+          />
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
             id="price-hourlyRateMinor"

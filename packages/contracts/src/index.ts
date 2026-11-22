@@ -16,6 +16,7 @@ export * from './owner-calendar.js';
 export * from './parking.js';
 export * from './payments.js';
 export * from './places.js';
+export * from './price-insights.js';
 export * from './registry.js';
 export * from './time.js';
 export * from './users.js';

@@ -46,14 +46,32 @@
       },
       "park": {
         "title": "Park",
-        "text": "Head to your named space. Online booking is coming soon."
+        "text": "Book and pay online, then head to your named space."
       }
     },
     "accountHeading": "Your Parkfairy account",
-    "accountText": "Create a free account to be ready when online booking opens.",
+    "accountText": "Create a free account to book, save your vehicles and favourites, and manage your bookings.",
     "ownerHeading": "Have a parking space you don’t always use?",
     "ownerText": "List it on Parkfairy and earn from it. It takes a few steps, and you can stop and carry on whenever you like.",
     "ownerAction": "List your parking"
+  },
+  "Estimator": {
+    "heading": "What could your space earn?",
+    "lead": "See what spaces on Parkfairy earned over {days, plural, one {the last day} other {the last # days}}, and what that would mean for yours.",
+    "area": "Area",
+    "chooseArea": "Choose an area",
+    "spaces": "Spaces you would list",
+    "submit": "Estimate",
+    "resultHeading": "{spaces, plural, one {# space} other {# spaces}} in {area}",
+    "result": "About {amount} a month",
+    "basisArea": "From live listings in {area}, over {days, plural, one {the last day} other {the last # days}}:",
+    "booked": "Each space was booked for {hours, plural, =0 {under half an hour} one {about # hour} other {about # hours}} a day on average.",
+    "rate": "The typical hourly rate there is {rate}.",
+    "commission": "Parkfairy keeps {percent} of each booking; the estimate is what is left.",
+    "caveat": "An illustration from past bookings, not a promise. What you earn depends on your prices, opening hours and demand, and a daily maximum or long-stay discounts would lower it.",
+    "none": "There aren’t enough bookings around {area} yet, from enough owners, to estimate earnings.",
+    "pickArea": "Choose an area to see an estimate.",
+    "unavailable": "The estimate isn’t available right now. Please try again in a moment."
   },
   "SearchForm": {
     "label": "Search for parking",
@@ -801,6 +819,12 @@
     "prices": {
       "hourly": "Hourly rate (€)",
       "moneyHint": "For example 3.50.",
+      "suggestionHeading": "Prices nearby",
+      "suggestionNearby": "{listings} live listings within {distance} typically charge {hourly} an hour{cap, select, yes {, and at most {daily} a day} other {}}.",
+      "suggestionArea": "{listings} live listings in {area} typically charge {hourly} an hour{cap, select, yes {, and at most {daily} a day} other {}}.",
+      "suggestionNote": "A guide only: your prices change only when you save them.",
+      "useSuggestion": "{cap, select, yes {Use these prices} other {Use this price}}",
+      "suggestionUsed": "{cap, select, yes {Filled in {hourly} an hour and {daily} a day. Save to keep them.} other {Filled in {hourly} an hour. Save to keep it.}}",
       "dailyMax": "Daily maximum (€)",
       "dailyMaxHint": "Once a day’s charges reach this amount, they stop for that day.",
       "policy": "Cancellation policy",

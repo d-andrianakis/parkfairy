@@ -4,12 +4,14 @@ import { Card, CardContent } from '@parkfairy/ui/components/card';
 import { CalendarClock, Car, type LucideIcon, MapPinned } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 
+import { EarningsEstimator } from '@/components/owner/earnings-estimator';
 import { ListingCard } from '@/components/parking/listing-card';
 import { SearchForm } from '@/components/parking/search-form';
 import { SearchLink } from '@/components/parking/search-link';
-import { Link } from '@/i18n/navigation';
+import { getPathname, Link } from '@/i18n/navigation';
 import { localeFromParams, type LocaleParams } from '@/i18n/params';
 import { loadFeaturedListings } from '@/lib/api.server';
+import { type EstimatorSearchParams, readEstimator } from '@/lib/estimator.server';
 import { mapboxToken } from '@/lib/maps.server';
 import { defaultWindow, today } from '@/lib/search';
 
@@ -19,12 +21,20 @@ const STEPS: { key: 'search' | 'compare' | 'park'; icon: LucideIcon }[] = [
   { key: 'park', icon: Car },
 ];
 
-export default async function HomePage({ params }: LocaleParams) {
+interface HomePageProps extends LocaleParams {
+  searchParams: Promise<EstimatorSearchParams>;
+}
+
+export default async function HomePage({ params, searchParams }: HomePageProps) {
   const locale = await localeFromParams(params);
   const t = await getTranslations({ locale, namespace: 'Home' });
   const tAreas = await getTranslations({ locale, namespace: 'Areas' });
   const tCities = await getTranslations({ locale, namespace: 'Cities' });
-  const featured = await loadFeaturedListings();
+  // Together: the estimate (only when one is asked for) is no second wait.
+  const [featured, estimator] = await Promise.all([
+    loadFeaturedListings(),
+    searchParams.then(readEstimator),
+  ]);
 
   return (
     <div className="flex flex-col gap-16 pb-20">
@@ -130,6 +140,13 @@ export default async function HomePage({ params }: LocaleParams) {
             </div>
           </CardContent>
         </Card>
+        <div className="mt-6">
+          <EarningsEstimator
+            action={getPathname({ href: '/', locale })}
+            headingLevel="h3"
+            {...estimator}
+          />
+        </div>
       </section>
 
       <section aria-labelledby="account-heading" className="mx-auto w-full max-w-5xl px-4">

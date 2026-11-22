@@ -1,10 +1,23 @@
 import type { ParkingListingDetail } from '@parkfairy/api-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadFeaturedListings, loadListing, loadSearchResults, lookupPlace } from './api.server';
+import {
+  loadEarningsEstimate,
+  loadFeaturedListings,
+  loadListing,
+  loadSearchResults,
+  lookupPlace,
+} from './api.server';
 
 vi.mock('server-only', () => ({}));
-vi.mock('next/cache', () => ({ unstable_cache: (fn: () => unknown) => fn }));
+const cached = vi.hoisted(() => new Map<string, (...args: never[]) => unknown>());
+vi.mock('next/cache', () => ({
+  // What each cached loader runs, by its key, so a test can see what would be kept.
+  unstable_cache: (fn: (...args: never[]) => unknown, key: string[]) => {
+    cached.set(key.join('/'), fn);
+    return fn;
+  },
+}));
 const request = vi.hoisted(() => ({ headers: new Headers() }));
 vi.mock('next/headers', () => ({ headers: () => Promise.resolve(request.headers) }));
 vi.mock('react', async (importOriginal) => ({
@@ -15,6 +28,7 @@ vi.mock('react', async (importOriginal) => ({
 const api = vi.hoisted(() => ({
   findPlaces: vi.fn(),
   getFeaturedParking: vi.fn(),
+  getEarningsEstimate: vi.fn(),
   searchParking: vi.fn(),
   getParkingListing: vi.fn(),
 }));
@@ -34,6 +48,36 @@ describe('loadFeaturedListings', () => {
   it('returns no listings, rather than failing the home page, when the API is down', async () => {
     api.getFeaturedParking.mockRejectedValue(new TypeError('fetch failed'));
     await expect(loadFeaturedListings()).resolves.toEqual([]);
+  });
+});
+
+describe('loadEarningsEstimate', () => {
+  const estimate = {
+    windowDays: 90,
+    bookedMinutesPerDay: 120,
+    hourlyRate: { amountMinor: 300, currency: 'EUR' as const },
+    commissionBps: 1000,
+  };
+
+  it('asks for the area, and passes an estimate or "too little" on', async () => {
+    api.getEarningsEstimate.mockResolvedValue({ data: { estimate } });
+    await expect(loadEarningsEstimate('kolonaki')).resolves.toEqual(estimate);
+    expect(api.getEarningsEstimate).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { area: 'kolonaki' } }),
+    );
+    api.getEarningsEstimate.mockResolvedValue({ data: { estimate: null } });
+    await expect(loadEarningsEstimate('kolonaki')).resolves.toBeNull();
+  });
+
+  it('says "unavailable" when the API fails, and keeps no such answer in the cache', async () => {
+    api.getEarningsEstimate.mockResolvedValue({ data: undefined, error: { code: 'X' } });
+    await expect(loadEarningsEstimate('kolonaki')).resolves.toBe('unavailable');
+    api.getEarningsEstimate.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(loadEarningsEstimate('kolonaki')).resolves.toBe('unavailable');
+    // The cached function itself throws, so Next keeps nothing for the hour.
+    api.getEarningsEstimate.mockResolvedValue({ data: undefined });
+    const inner = cached.get('earnings-estimate') as unknown as (area: string) => Promise<unknown>;
+    await expect(inner('kolonaki')).rejects.toThrow();
   });
 });
 

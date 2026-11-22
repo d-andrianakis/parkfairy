@@ -48,7 +48,10 @@ async function show(
   vi.mocked(loadOwnerOnboarding).mockResolvedValue(onboarding(started));
   vi.mocked(loadOwnerPayouts).mockResolvedValue({ available: true, status: 'none' });
   vi.mocked(loadManagedListings).mockResolvedValue(listings);
-  return renderWithProviders(await OwnerPage({ params: Promise.resolve({ locale }) }), { locale });
+  return renderWithProviders(
+    await OwnerPage({ params: Promise.resolve({ locale }), searchParams: Promise.resolve({}) }),
+    { locale },
+  );
 }
 
 beforeEach(() => {

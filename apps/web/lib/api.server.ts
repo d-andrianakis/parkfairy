@@ -3,7 +3,9 @@ import 'server-only';
 import {
   createClient,
   createConfig,
+  type EarningsEstimate,
   findPlaces,
+  getEarningsEstimate,
   getFeaturedParking,
   getParkingListing,
   type ParkingListingDetail,
@@ -12,7 +14,7 @@ import {
   type Place,
   searchParking,
 } from '@parkfairy/api-client';
-import { isListingSlug, type ParkingSearchQuery } from '@parkfairy/contracts';
+import { type AreaId, isListingSlug, type ParkingSearchQuery } from '@parkfairy/contracts';
 import { unstable_cache } from 'next/cache';
 import { headers } from 'next/headers';
 import { cache } from 'react';
@@ -52,6 +54,35 @@ const loadFeatured = unstable_cache(
   // The same for everyone; owners editing listings (Phase 2) should revalidate this tag.
   { revalidate: 300, tags: ['featured-parking'] },
 );
+
+const loadEstimate = unstable_cache(
+  async (area: AreaId) => {
+    const { data } = await getEarningsEstimate({
+      client: serverApi,
+      query: { area },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!data) throw new Error('Earnings estimate unavailable'); // not cached
+    return data.estimate;
+  },
+  ['earnings-estimate'],
+  // The same for everyone, and the API keeps it an hour too.
+  { revalidate: 3600 },
+);
+
+/**
+ * The estimator's figures for an area (5A.6): an estimate, null when the area has too little to
+ * go on, or `'unavailable'` when the API could not answer. Never takes the page down.
+ */
+export async function loadEarningsEstimate(
+  area: AreaId,
+): Promise<EarningsEstimate | null | 'unavailable'> {
+  try {
+    return await loadEstimate(area);
+  } catch {
+    return 'unavailable';
+  }
+}
 
 /** Home page extras must never take the page down: no listings if the API is unreachable. */
 export async function loadFeaturedListings(): Promise<ParkingListingSummary[]> {

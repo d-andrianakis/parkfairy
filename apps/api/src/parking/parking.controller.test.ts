@@ -6,15 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IS_PUBLIC_KEY } from '../auth/auth.decorators.js';
 import { ParkingController } from './parking.controller.js';
 import type { ParkingService } from './parking.service.js';
+import type { PriceInsightsService } from './price-insights.service.js';
 
 const search = vi.fn<ParkingService['search']>();
 const findBySlug = vi.fn<ParkingService['findBySlug']>();
 const featured = vi.fn<ParkingService['featured']>();
-const controller = new ParkingController({
-  search,
-  findBySlug,
-  featured,
-} as unknown as ParkingService);
+const estimate = vi.fn<PriceInsightsService['estimate']>();
+const controller = new ParkingController(
+  { search, findBySlug, featured } as unknown as ParkingService,
+  { estimate } as unknown as PriceInsightsService,
+);
 
 const window = { start: '2026-10-29T09:00:00Z', end: '2026-10-29T11:00:00Z' };
 
@@ -30,7 +31,7 @@ async function rejection(promise: Promise<unknown>) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-29T08:12:00Z'));
-  for (const fn of [search, findBySlug, featured]) fn.mockReset();
+  for (const fn of [search, findBySlug, featured, estimate]) fn.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -80,6 +81,24 @@ describe('ParkingController.getParkingListing', () => {
     const error = await rejection(controller.getParkingListing("x' OR 1=1--", {}));
     expect(error).toBeInstanceOf(NotFoundException);
     expect(findBySlug).not.toHaveBeenCalled();
+  });
+});
+
+describe('ParkingController.getEarningsEstimate', () => {
+  it('asks for a known area and passes the answer on', async () => {
+    estimate.mockResolvedValue(null);
+    await expect(controller.getEarningsEstimate({ area: 'kolonaki' })).resolves.toEqual({
+      estimate: null,
+    });
+    expect(estimate).toHaveBeenCalledWith('kolonaki');
+  });
+
+  it('answers 400 for an unknown or missing area, without asking', async () => {
+    for (const query of [{ area: 'atlantis' }, {}, { area: ['kolonaki', 'syntagma'] }]) {
+      const error = await rejection(controller.getEarningsEstimate(query));
+      expect(error).toBeInstanceOf(BadRequestException);
+    }
+    expect(estimate).not.toHaveBeenCalled();
   });
 });
 

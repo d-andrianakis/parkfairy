@@ -9,6 +9,9 @@ import {
 } from '@nestjs/swagger';
 import {
   AREA_IDS,
+  EarningsEstimateQuerySchema,
+  type EarningsEstimateResponse,
+  EarningsEstimateResponseSchema,
   ErrorResponseSchema,
   type FeaturedParkingResponse,
   FeaturedParkingResponseSchema,
@@ -27,6 +30,7 @@ import { Public } from '../auth/auth.decorators.js';
 import { parseOrThrow } from '../common/validation.js';
 import { schemaRef } from '../openapi/zod-openapi.js';
 import { ParkingService } from './parking.service.js';
+import { PriceInsightsService } from './price-insights.service.js';
 
 const WINDOW_DOC = 'Instant (UTC, ISO 8601) on a half hour.';
 
@@ -38,13 +42,31 @@ const WINDOW_DOC = 'Instant (UTC, ISO 8601) on a half hour.';
 @ApiTags('parking')
 @Controller('parking')
 export class ParkingController {
-  constructor(private readonly parking: ParkingService) {}
+  constructor(
+    private readonly parking: ParkingService,
+    private readonly insights: PriceInsightsService,
+  ) {}
 
   @Get('featured')
   @Public()
   @ApiOkResponse({ schema: schemaRef(FeaturedParkingResponseSchema) })
   async getFeaturedParking(): Promise<FeaturedParkingResponse> {
     return FeaturedParkingResponseSchema.parse({ listings: await this.parking.featured() });
+  }
+
+  /**
+   * What an area's spaces earned, on average, for the landing pages' estimator (5A.6). Aggregated
+   * over enough listings and owners that no one's own figures come out; cached an hour per area.
+   * Before `:slug`, which would otherwise take the path.
+   */
+  @Get('earnings-estimate')
+  @Public()
+  @ApiQuery({ name: 'area', required: true, enum: AREA_IDS })
+  @ApiOkResponse({ schema: schemaRef(EarningsEstimateResponseSchema) })
+  @ApiBadRequestResponse({ schema: schemaRef(ErrorResponseSchema) })
+  async getEarningsEstimate(@Query() rawQuery: unknown): Promise<EarningsEstimateResponse> {
+    const { area } = parseOrThrow(EarningsEstimateQuerySchema, rawQuery);
+    return EarningsEstimateResponseSchema.parse({ estimate: await this.insights.estimate(area) });
   }
 
   @Get('search')

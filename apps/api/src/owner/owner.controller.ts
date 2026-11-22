@@ -64,6 +64,8 @@ import {
   OwnerOtherListingsSchema,
   type OwnerPhoto,
   OwnerPhotoSchema,
+  type OwnerPriceSuggestion,
+  OwnerPriceSuggestionSchema,
   type OwnerProfile,
   OwnerProfilePatchSchema,
   OwnerProfileSchema,
@@ -83,6 +85,7 @@ import { CurrentUser } from '../auth/auth.decorators.js';
 import { parseOrThrow } from '../common/validation.js';
 import { SESSION_COOKIE_SECURITY } from '../openapi/document.js';
 import { schemaRef } from '../openapi/zod-openapi.js';
+import { PriceInsightsService } from '../parking/price-insights.service.js';
 import { readBody } from '../storage/read-body.js';
 import { UploadGate } from '../storage/upload-gate.js';
 import { OwnerListingsService } from './owner-listings.service.js';
@@ -121,6 +124,7 @@ export class OwnerController {
     private readonly profiles: OwnerProfileService,
     private readonly listings: OwnerListingsService,
     private readonly gate: UploadGate,
+    private readonly insights: PriceInsightsService,
   ) {}
 
   /**
@@ -311,6 +315,18 @@ export class OwnerController {
       id,
       parseOrThrow(ListingHoursExceptionsCopyInputSchema, body),
     );
+  }
+
+  /** The middle prices of live listings nearby (5A.6): a hint the owner may take, never applied. */
+  @Get('listings/:id/price-suggestion')
+  @ApiOkResponse({ schema: schemaRef(OwnerPriceSuggestionSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  async getListingPriceSuggestion(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ): Promise<OwnerPriceSuggestion> {
+    const subject = await this.listings.priceSubject(user.id, id);
+    return OwnerPriceSuggestionSchema.parse({ suggestion: await this.insights.suggest(subject) });
   }
 
   @Put('listings/:id/prices')

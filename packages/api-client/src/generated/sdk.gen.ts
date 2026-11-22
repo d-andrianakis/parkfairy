@@ -98,6 +98,9 @@ import type {
   GetCalendarResponses,
   GetEarningsData,
   GetEarningsErrors,
+  GetEarningsEstimateData,
+  GetEarningsEstimateErrors,
+  GetEarningsEstimateResponses,
   GetEarningsResponses,
   GetFeaturedParkingData,
   GetFeaturedParkingResponses,
@@ -113,6 +116,9 @@ import type {
   GetListingPhotoData,
   GetListingPhotoErrors,
   GetListingPhotoResponses,
+  GetListingPriceSuggestionData,
+  GetListingPriceSuggestionErrors,
+  GetListingPriceSuggestionResponses,
   GetLivenessData,
   GetLivenessResponses,
   GetManagedListingsData,
@@ -407,6 +413,15 @@ export const getFeaturedParking = <ThrowOnError extends boolean = false>(
     url: '/v1/parking/featured',
     ...options,
   });
+
+export const getEarningsEstimate = <ThrowOnError extends boolean = false>(
+  options: Options<GetEarningsEstimateData, ThrowOnError>,
+): RequestResult<GetEarningsEstimateResponses, GetEarningsEstimateErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetEarningsEstimateResponses,
+    GetEarningsEstimateErrors,
+    ThrowOnError
+  >({ url: '/v1/parking/earnings-estimate', ...options });
 
 export const searchParking = <ThrowOnError extends boolean = false>(
   options: Options<SearchParkingData, ThrowOnError>,
@@ -732,6 +747,29 @@ export const copyListingHoursExceptions = <ThrowOnError extends boolean = false>
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+export const getListingPriceSuggestion = <ThrowOnError extends boolean = false>(
+  options: Options<GetListingPriceSuggestionData, ThrowOnError>,
+): RequestResult<
+  GetListingPriceSuggestionResponses,
+  GetListingPriceSuggestionErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    GetListingPriceSuggestionResponses,
+    GetListingPriceSuggestionErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/price-suggestion',
+    ...options,
   });
 
 export const saveListingPrices = <ThrowOnError extends boolean = false>(

@@ -6,13 +6,15 @@ import { getTranslations } from 'next-intl/server';
 
 import { AccountChecklist } from '@/components/owner/account-checklist';
 import { ContinueCard } from '@/components/owner/continue-card';
+import { EarningsEstimator } from '@/components/owner/earnings-estimator';
 import { NewListingButton } from '@/components/owner/listing-actions';
 import { ListingMilestones } from '@/components/owner/listing-milestones';
 import { ManagedListings } from '@/components/owner/managed-listings';
 import { OwnerLanding, SignedOutActions } from '@/components/owner/owner-landing';
 import { PayoutsCard } from '@/components/owner/payouts-card';
-import { Link } from '@/i18n/navigation';
+import { getPathname, Link } from '@/i18n/navigation';
 import { localeFromParams, type LocaleParams } from '@/i18n/params';
+import { type EstimatorSearchParams, readEstimator } from '@/lib/estimator.server';
 import { nextOwnerAction, setupProgress } from '@/lib/owner';
 import { loadManagedListings, loadOwnerOnboarding, loadOwnerPayouts } from '@/lib/owner.server';
 import { getSession } from '@/lib/session';
@@ -26,12 +28,25 @@ export async function generateMetadata({ params }: LocaleParams): Promise<Metada
  * One address for the whole journey: what it takes for someone new, and for an owner the place
  * to pick up from, wherever they stopped. The API reports what is saved; nothing here remembers.
  */
-export default async function OwnerPage({ params }: LocaleParams) {
+interface OwnerPageProps extends LocaleParams {
+  searchParams: Promise<EstimatorSearchParams>;
+}
+
+export default async function OwnerPage({ params, searchParams }: OwnerPageProps) {
   const locale = await localeFromParams(params);
   const session = await getSession();
   const t = await getTranslations({ locale, namespace: 'Owner' });
+  // For someone who hasn't started: what a space like theirs earns (5A.6). Started now, so it is no
+  // wait after the others; with no area asked about it costs nothing.
+  const estimatorValues = searchParams.then(readEstimator);
+  const estimator = async () => (
+    <EarningsEstimator
+      action={getPathname({ href: '/owner', locale })}
+      {...await estimatorValues}
+    />
+  );
 
-  if (!session) return <OwnerLanding action={<SignedOutActions />} />;
+  if (!session) return <OwnerLanding action={<SignedOutActions />} after={await estimator()} />;
 
   // Together: the payouts card is no second wait.
   const [onboarding, payouts, managed] = await Promise.all([
@@ -57,6 +72,7 @@ export default async function OwnerPage({ params }: LocaleParams) {
     return (
       <OwnerLanding
         before={managed.length > 0 ? <ManagedListings listings={managed} /> : null}
+        after={await estimator()}
         action={
           <div>
             <Button asChild>

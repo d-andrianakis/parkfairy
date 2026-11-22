@@ -384,6 +384,18 @@ export class OwnerListingsService {
     return OwnerOtherListingsSchema.parse({ listings: rows });
   }
 
+  /**
+   * Where the listing is and what it charges in, for the suggested price (5A.6): an owner or
+   * co-owner of it only (managers don't set prices, #69), else the same 404 as any listing.
+   */
+  async priceSubject(
+    userId: string,
+    id: string,
+  ): Promise<Pick<ListingRow, 'id' | 'location' | 'areaId' | 'currency'>> {
+    const { location, areaId, currency } = await this.owned(userId, id);
+    return { id, location, areaId, currency };
+  }
+
   /** Throws unless this user may change the listing; uploads ask before reading a byte. */
   async assertEditable(userId: string, id: string): Promise<void> {
     const row = await this.owned(userId, id);

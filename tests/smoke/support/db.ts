@@ -409,3 +409,57 @@ export async function backdateConfirmation(reference: string): Promise<void> {
     reference,
   ]);
 }
+
+/**
+ * A small live market for the earnings estimator (5A.6): three listings nobody owns in `areaId`,
+ * one space each made long ago, a confirmed 20-hour stay on each in each of the last 12 weeks. Their
+ * slugs start with `slugPrefix`, which `removeMarket` deletes by. Returns nothing: the estimate is
+ * read through the page.
+ */
+export async function addMarket(slugPrefix: string, areaId: string): Promise<void> {
+  const spaces = await run<{ id: string; location_id: string }>(
+    `with l as (
+       insert into parking_locations (slug, name, address, area_id, location, hourly_rate_minor, status)
+       select $1 || '-' || n, 'Smoke market ' || n, 'Smoke street ' || n, $2,
+         ST_SetSRID(ST_MakePoint(22.97 + n * 0.001, 40.55), 4326)::geography, 200 + n * 100, 'published'
+       from generate_series(1, 3) n
+       returning id
+     )
+     insert into parking_spaces (location_id, label, created_at)
+     select id, 'M1', now() - interval '200 days' from l
+     returning id, location_id`,
+    [slugPrefix, areaId],
+  );
+  const user = await run<{ id: string }>(`select id from users order by created_at limit 1`, []);
+  const weeks = Array.from({ length: 12 }, (_, index) => index + 1);
+  const stays = spaces.flatMap((space) => weeks.map((week) => ({ space, week })));
+  await run(
+    `insert into bookings (reference, user_id, location_id, space_id, space_label, listing_locale,
+       starts_at, ends_at, gap_minutes, blocked_until, status, hold_expires_at, total_minor, currency,
+       cancellation_policy, vehicle_plate, confirmed_at, commission_bps)
+     select r.reference, $1, r.location_id, r.space_id, 'M1', 'el',
+       date_trunc('day', now()) - r.week * interval '7 days',
+       date_trunc('day', now()) - r.week * interval '7 days' + interval '20 hours',
+       0, date_trunc('day', now()) - r.week * interval '7 days' + interval '20 hours',
+       'confirmed', now(), 600, 'EUR', 'oneDay', 'IKB1234', now(),
+       (select commission_bps from platform_settings)
+     from unnest($2::text[], $3::uuid[], $4::uuid[], $5::int[]) as r(reference, location_id, space_id, week)`,
+    [
+      user[0]?.id,
+      stays.map(() => reference()),
+      stays.map(({ space }) => space.location_id),
+      stays.map(({ space }) => space.id),
+      stays.map(({ week }) => week),
+    ],
+  );
+}
+
+/** Takes `addMarket`'s listings away, their bookings first (bookings restrict). */
+export async function removeMarket(slugPrefix: string): Promise<void> {
+  const like = `${slugPrefix}-%`;
+  await run(
+    `delete from bookings where location_id in (select id from parking_locations where slug like $1)`,
+    [like],
+  );
+  await run(`delete from parking_locations where slug like $1`, [like]);
+}

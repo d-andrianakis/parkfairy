@@ -10,7 +10,16 @@ const NEEDED = ['details', 'tax', 'proof', 'photos'] as const;
 const JOURNEY = ['about', 'place', 'prices', 'review'] as const;
 
 /** For anyone who hasn't started: what it takes, before they commit to anything. */
-export function OwnerLanding({ action, before }: { action: ReactNode; before?: ReactNode }) {
+export function OwnerLanding({
+  action,
+  before,
+  after,
+}: {
+  action: ReactNode;
+  before?: ReactNode;
+  /** Below what it takes: the earnings estimator (5A.6). */
+  after?: ReactNode;
+}) {
   const t = useTranslations('Owner.landing');
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-12">
@@ -55,6 +64,7 @@ export function OwnerLanding({ action, before }: { action: ReactNode; before?: R
           </CardContent>
         </Card>
       </div>
+      {after}
     </div>
   );
 }

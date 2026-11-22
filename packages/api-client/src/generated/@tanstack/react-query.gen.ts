@@ -42,11 +42,13 @@ import {
   getAuditLog,
   getCalendar,
   getEarnings,
+  getEarningsEstimate,
   getFeaturedParking,
   getListingBookings,
   getListingHoursExceptions,
   getListingOwners,
   getListingPhoto,
+  getListingPriceSuggestion,
   getLiveness,
   getManagedListings,
   getMe,
@@ -210,6 +212,9 @@ import type {
   GetCalendarResponse,
   GetEarningsData,
   GetEarningsError,
+  GetEarningsEstimateData,
+  GetEarningsEstimateError,
+  GetEarningsEstimateResponse,
   GetEarningsResponse,
   GetFeaturedParkingData,
   GetFeaturedParkingResponse,
@@ -225,6 +230,9 @@ import type {
   GetListingPhotoData,
   GetListingPhotoError,
   GetListingPhotoResponse,
+  GetListingPriceSuggestionData,
+  GetListingPriceSuggestionError,
+  GetListingPriceSuggestionResponse,
   GetLivenessData,
   GetLivenessResponse,
   GetManagedListingsData,
@@ -604,6 +612,28 @@ export const getFeaturedParkingOptions = (options?: Options<GetFeaturedParkingDa
       return data;
     },
     queryKey: getFeaturedParkingQueryKey(options),
+  });
+
+export const getEarningsEstimateQueryKey = (options: Options<GetEarningsEstimateData>) =>
+  createQueryKey('getEarningsEstimate', options);
+
+export const getEarningsEstimateOptions = (options: Options<GetEarningsEstimateData>) =>
+  queryOptions<
+    GetEarningsEstimateResponse,
+    GetEarningsEstimateError,
+    GetEarningsEstimateResponse,
+    ReturnType<typeof getEarningsEstimateQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getEarningsEstimate({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getEarningsEstimateQueryKey(options),
   });
 
 export const searchParkingQueryKey = (options: Options<SearchParkingData>) =>
@@ -1119,6 +1149,29 @@ export const copyListingHoursExceptionsMutation = (
   };
   return mutationOptions;
 };
+
+export const getListingPriceSuggestionQueryKey = (
+  options: Options<GetListingPriceSuggestionData>,
+) => createQueryKey('getListingPriceSuggestion', options);
+
+export const getListingPriceSuggestionOptions = (options: Options<GetListingPriceSuggestionData>) =>
+  queryOptions<
+    GetListingPriceSuggestionResponse,
+    GetListingPriceSuggestionError,
+    GetListingPriceSuggestionResponse,
+    ReturnType<typeof getListingPriceSuggestionQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getListingPriceSuggestion({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getListingPriceSuggestionQueryKey(options),
+  });
 
 export const saveListingPricesMutation = (
   options?: Partial<Options<SaveListingPricesData>>,
