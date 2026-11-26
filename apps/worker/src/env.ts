@@ -35,6 +35,23 @@ const EnvSchema = z
         .regex(/^(sk|rk)_(test|live)_[A-Za-z0-9]+$/, 'STRIPE_SECRET_KEY is not a Stripe secret key')
         .optional(),
     ),
+    /**
+     * The key of other sites' calendar addresses (base64 of 32 bytes), the API's same value: the
+     * worker fetches them (5A.7). Never OWNER_DATA_KEY: the process that reads untrusted calendars
+     * holds no key to tax numbers. On this machine it may be left out, as for the API: it is then
+     * derived from BETTER_AUTH_SECRET the same way, which only BETTER_AUTH_URL set to this machine
+     * allows, so a worker left without its settings can't quietly derive a key the API doesn't use.
+     */
+    CALENDAR_URL_KEY: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .refine((key) => Buffer.from(key, 'base64').length === 32, {
+          message: 'CALENDAR_URL_KEY must be the base64 of 32 bytes',
+        })
+        .optional(),
+    ),
+    BETTER_AUTH_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
     EMAIL_SENDS_PER_SECOND: z.preprocess(
       emptyToUndefined,
       // At least one send in a run's 25 s: below that the sender would claim nothing, silently.
@@ -45,6 +62,18 @@ const EnvSchema = z
     // As in the web app: keyed on the origin, so staging never writes emails to disk either.
     message: 'RESEND_API_KEY is required unless BETTER_AUTH_URL is this machine',
     path: ['RESEND_API_KEY'],
+  })
+  .refine(
+    (env) => env.CALENDAR_URL_KEY || (env.BETTER_AUTH_URL && isLoopback(env.BETTER_AUTH_URL)),
+    {
+      // As the API: a key derived from a secret is for this machine only, said in so many words.
+      message: 'CALENDAR_URL_KEY is required unless BETTER_AUTH_URL is set to this machine',
+      path: ['CALENDAR_URL_KEY'],
+    },
+  )
+  .refine((env) => env.CALENDAR_URL_KEY || env.BETTER_AUTH_SECRET, {
+    message: 'CALENDAR_URL_KEY, or BETTER_AUTH_SECRET to derive it from, is required',
+    path: ['CALENDAR_URL_KEY'],
   })
   .refine((env) => !env.RESEND_API_KEY || env.EMAIL_FROM, {
     message: 'EMAIL_FROM is required with RESEND_API_KEY',

@@ -48,7 +48,9 @@ describe('renderBookingEmail', () => {
               `/${locale}/owner/bookings?status=past&listing=${booking.listingId}`
             : kind.startsWith('booking-cancelled-by') ||
                 kind === 'booking-received' ||
-                kind === 'dispute-parkfairy-bears'
+                kind === 'dispute-parkfairy-bears' ||
+                // An imported calendar over a booking (5A.7): where the owner can call one off.
+                kind === 'calendar-import-conflict'
               ? `/${locale}/owner/listings/${booking.listingId}/bookings`
               : // The reminder before a stay opens its pass (5A.3).
                 `/${locale}/bookings/${booking.id}${kind === 'booking-starting-soon' ? '/pass' : ''}`;

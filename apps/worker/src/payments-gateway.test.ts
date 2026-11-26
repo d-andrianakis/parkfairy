@@ -5,6 +5,7 @@ import { loadEnv } from './env.js';
 import { paymentsGatewayFor } from './payments-gateway.js';
 
 const base = {
+  CALENDAR_URL_KEY: Buffer.alloc(32, 3).toString('base64'),
   REDIS_URL: 'redis://localhost:6380',
   DATABASE_URL: 'postgres://u:p@localhost:5434/db',
 };

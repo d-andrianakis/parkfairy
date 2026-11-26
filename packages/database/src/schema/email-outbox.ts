@@ -31,6 +31,8 @@ export const OUTBOX_EMAIL_KINDS = [
   'booking-cancelled-by-driver',
   // To each owner: a driver found a car in their space (5A.4).
   'booking-space-occupied-reported',
+  // To each owner: an imported calendar (5A.7) now blocks a space a booking already has.
+  'calendar-import-conflict',
   // To the primary owner, when a co-owner or a manager called a booking off (#69).
   'booking-cancelled-by-team',
   // To someone invited to own a listing (#56), who may have no account yet.

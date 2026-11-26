@@ -24,4 +24,13 @@ describe('redactUrl', () => {
   it('leaves other URLs alone', () => {
     expect(redactUrl('/v1/parking/search?area=syntagma')).toBe('/v1/parking/search?area=syntagma');
   });
+
+  it('drops the secret of a calendar feed’s address (5A.7)', () => {
+    const secret = 'Zx9_aB-cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV2wX3yZ4';
+    expect(redactUrl(`/v1/calendar/feeds/${secret}.ics`)).toBe('/v1/calendar/feeds/[redacted]');
+    expect(redactUrl(`/v1/calendar/feeds/${secret}.ics?x=1`)).toBe(
+      '/v1/calendar/feeds/[redacted]?x=1',
+    );
+    expect(redactUrl(`/v1/calendar/feeds/${secret}.ics`)).not.toContain(secret);
+  });
 });

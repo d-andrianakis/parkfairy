@@ -12,6 +12,8 @@ import { client } from '../client.gen';
 import {
   acceptListingHandover,
   acceptListingInvite,
+  addSpaceBlock,
+  addSpaceCalendarImport,
   approveAdminListing,
   cancelAdminBooking,
   cancelListingBooking,
@@ -21,6 +23,7 @@ import {
   copyListingHours,
   copyListingHoursExceptions,
   createOwnerListing,
+  createSpaceCalendarFeed,
   decideAdminDispute,
   deleteListingPhoto,
   deleteListingProof,
@@ -67,6 +70,8 @@ import {
   getParkingListing,
   getPlaceSuggestions,
   getReadiness,
+  getSpaceCalendarFeed,
+  getSpaceCalendarSync,
   holdParkingSpace,
   inviteListingOwner,
   isMyFavourite,
@@ -84,6 +89,9 @@ import {
   removeAdminUserTwoFactor,
   removeListingManager,
   removeListingOwner,
+  removeSpaceBlock,
+  removeSpaceCalendarFeed,
+  removeSpaceCalendarImport,
   reorderListingPhotos,
   reportMySpaceOccupied,
   reportOverstay,
@@ -108,6 +116,7 @@ import {
   submitOwnerListing,
   suspendAdminListing,
   suspendAdminUser,
+  syncSpaceCalendarImport,
   unfavouriteListing,
   updateListingPhoto,
   updateOwnerProfile,
@@ -123,6 +132,12 @@ import type {
   AcceptListingInviteData,
   AcceptListingInviteError,
   AcceptListingInviteResponse,
+  AddSpaceBlockData,
+  AddSpaceBlockError,
+  AddSpaceBlockResponse,
+  AddSpaceCalendarImportData,
+  AddSpaceCalendarImportError,
+  AddSpaceCalendarImportResponse,
   ApproveAdminListingData,
   ApproveAdminListingError,
   ApproveAdminListingResponse,
@@ -150,6 +165,9 @@ import type {
   CreateOwnerListingData,
   CreateOwnerListingError,
   CreateOwnerListingResponse,
+  CreateSpaceCalendarFeedData,
+  CreateSpaceCalendarFeedError,
+  CreateSpaceCalendarFeedResponse,
   DecideAdminDisputeData,
   DecideAdminDisputeError,
   DecideAdminDisputeResponse,
@@ -286,6 +304,12 @@ import type {
   GetReadinessData,
   GetReadinessError,
   GetReadinessResponse,
+  GetSpaceCalendarFeedData,
+  GetSpaceCalendarFeedError,
+  GetSpaceCalendarFeedResponse,
+  GetSpaceCalendarSyncData,
+  GetSpaceCalendarSyncError,
+  GetSpaceCalendarSyncResponse,
   HoldParkingSpaceData,
   HoldParkingSpaceError,
   HoldParkingSpaceResponse,
@@ -334,6 +358,15 @@ import type {
   RemoveListingOwnerData,
   RemoveListingOwnerError,
   RemoveListingOwnerResponse,
+  RemoveSpaceBlockData,
+  RemoveSpaceBlockError,
+  RemoveSpaceBlockResponse,
+  RemoveSpaceCalendarFeedData,
+  RemoveSpaceCalendarFeedError,
+  RemoveSpaceCalendarFeedResponse,
+  RemoveSpaceCalendarImportData,
+  RemoveSpaceCalendarImportError,
+  RemoveSpaceCalendarImportResponse,
   ReorderListingPhotosData,
   ReorderListingPhotosError,
   ReorderListingPhotosResponse,
@@ -406,6 +439,9 @@ import type {
   SuspendAdminUserData,
   SuspendAdminUserError,
   SuspendAdminUserResponse,
+  SyncSpaceCalendarImportData,
+  SyncSpaceCalendarImportError,
+  SyncSpaceCalendarImportResponse,
   UnfavouriteListingData,
   UnfavouriteListingError,
   UnfavouriteListingResponse,
@@ -3267,3 +3303,211 @@ export const favouriteListingMutation = (
   };
   return mutationOptions;
 };
+
+export const getSpaceCalendarSyncQueryKey = (options: Options<GetSpaceCalendarSyncData>) =>
+  createQueryKey('getSpaceCalendarSync', options);
+
+export const getSpaceCalendarSyncOptions = (options: Options<GetSpaceCalendarSyncData>) =>
+  queryOptions<
+    GetSpaceCalendarSyncResponse,
+    GetSpaceCalendarSyncError,
+    GetSpaceCalendarSyncResponse,
+    ReturnType<typeof getSpaceCalendarSyncQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getSpaceCalendarSync({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getSpaceCalendarSyncQueryKey(options),
+  });
+
+export const addSpaceBlockMutation = (
+  options?: Partial<Options<AddSpaceBlockData>>,
+): UseMutationOptions<AddSpaceBlockResponse, AddSpaceBlockError, Options<AddSpaceBlockData>> => {
+  const mutationOptions: UseMutationOptions<
+    AddSpaceBlockResponse,
+    AddSpaceBlockError,
+    Options<AddSpaceBlockData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await addSpaceBlock({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const removeSpaceBlockMutation = (
+  options?: Partial<Options<RemoveSpaceBlockData>>,
+): UseMutationOptions<
+  RemoveSpaceBlockResponse,
+  RemoveSpaceBlockError,
+  Options<RemoveSpaceBlockData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    RemoveSpaceBlockResponse,
+    RemoveSpaceBlockError,
+    Options<RemoveSpaceBlockData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await removeSpaceBlock({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const removeSpaceCalendarFeedMutation = (
+  options?: Partial<Options<RemoveSpaceCalendarFeedData>>,
+): UseMutationOptions<
+  RemoveSpaceCalendarFeedResponse,
+  RemoveSpaceCalendarFeedError,
+  Options<RemoveSpaceCalendarFeedData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    RemoveSpaceCalendarFeedResponse,
+    RemoveSpaceCalendarFeedError,
+    Options<RemoveSpaceCalendarFeedData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await removeSpaceCalendarFeed({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const createSpaceCalendarFeedMutation = (
+  options?: Partial<Options<CreateSpaceCalendarFeedData>>,
+): UseMutationOptions<
+  CreateSpaceCalendarFeedResponse,
+  CreateSpaceCalendarFeedError,
+  Options<CreateSpaceCalendarFeedData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    CreateSpaceCalendarFeedResponse,
+    CreateSpaceCalendarFeedError,
+    Options<CreateSpaceCalendarFeedData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await createSpaceCalendarFeed({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const addSpaceCalendarImportMutation = (
+  options?: Partial<Options<AddSpaceCalendarImportData>>,
+): UseMutationOptions<
+  AddSpaceCalendarImportResponse,
+  AddSpaceCalendarImportError,
+  Options<AddSpaceCalendarImportData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    AddSpaceCalendarImportResponse,
+    AddSpaceCalendarImportError,
+    Options<AddSpaceCalendarImportData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await addSpaceCalendarImport({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const removeSpaceCalendarImportMutation = (
+  options?: Partial<Options<RemoveSpaceCalendarImportData>>,
+): UseMutationOptions<
+  RemoveSpaceCalendarImportResponse,
+  RemoveSpaceCalendarImportError,
+  Options<RemoveSpaceCalendarImportData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    RemoveSpaceCalendarImportResponse,
+    RemoveSpaceCalendarImportError,
+    Options<RemoveSpaceCalendarImportData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await removeSpaceCalendarImport({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const syncSpaceCalendarImportMutation = (
+  options?: Partial<Options<SyncSpaceCalendarImportData>>,
+): UseMutationOptions<
+  SyncSpaceCalendarImportResponse,
+  SyncSpaceCalendarImportError,
+  Options<SyncSpaceCalendarImportData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    SyncSpaceCalendarImportResponse,
+    SyncSpaceCalendarImportError,
+    Options<SyncSpaceCalendarImportData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await syncSpaceCalendarImport({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const getSpaceCalendarFeedQueryKey = (options: Options<GetSpaceCalendarFeedData>) =>
+  createQueryKey('getSpaceCalendarFeed', options);
+
+export const getSpaceCalendarFeedOptions = (options: Options<GetSpaceCalendarFeedData>) =>
+  queryOptions<
+    GetSpaceCalendarFeedResponse,
+    GetSpaceCalendarFeedError,
+    GetSpaceCalendarFeedResponse,
+    ReturnType<typeof getSpaceCalendarFeedQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getSpaceCalendarFeed({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getSpaceCalendarFeedQueryKey(options),
+  });

@@ -10,6 +10,7 @@ import { AuthGuard } from './auth/auth.guard.js';
 import { AuthModule } from './auth/auth.module.js';
 import { OriginGuard } from './auth/origin.guard.js';
 import { BookingsModule } from './bookings/bookings.module.js';
+import { CalendarSyncModule } from './calendar-sync/calendar-sync.module.js';
 import { redactUrl } from './common/log-redaction.js';
 import { NoStoreInterceptor } from './common/no-store.interceptor.js';
 import { SafeExceptionFilter } from './common/safe-exception.filter.js';
@@ -78,6 +79,7 @@ const REQUEST_ID_PATTERN = /^[\w-]{1,128}$/;
     PlacesModule,
     VehiclesModule,
     FavouritesModule,
+    CalendarSyncModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: SafeExceptionFilter },

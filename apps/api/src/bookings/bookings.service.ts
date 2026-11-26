@@ -83,7 +83,7 @@ import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { DB } from '../database/database.module.js';
 import { conflict, listingNotFound } from '../owner/owner.errors.js';
-import { takenSpaceIds } from '../parking/availability.js';
+import { spaceBlocked, takenSpaceIds } from '../parking/availability.js';
 import { type ListingRules, listingRulesIn, type Reader, utcDay } from '../parking/listing-data.js';
 import { isOpenThroughout } from '../parking/opening-hours.js';
 import { NO_PRICE_RULES, quoteStayMinor } from '../parking/pricing.js';
@@ -546,6 +546,7 @@ export class BookingsService {
     const { spot } = row;
     if (!spot) throw notFound('SPACE_NOT_FOUND');
     const { prices } = await this.assertOpen(tx, row, stay, { prices: true });
+    await this.assertNotBlocked(tx, row.id, spot.id, stay, row.bookingGapMinutes);
     // The car it is for, if the driver said: refused here, not after they have typed and paid.
     const car = input.vehicleId
       ? await savedVehicleFor(tx, userId, input.vehicleId, spot.id, spot)
@@ -659,7 +660,10 @@ export class BookingsService {
     if (row.status !== 'published') throw conflict('LISTING_CLOSED');
     // Removed from a listing sent back to its owner, or taken out of use, since the hold.
     if (!current.spaceId || !locked.activeSpaceId) throw conflict('SPACE_TAKEN');
-    await this.assertOpen(tx, row, { start: current.startsAt, end: current.endsAt });
+    const stay = { start: current.startsAt, end: current.endsAt };
+    await this.assertOpen(tx, row, stay);
+    // An imported calendar (5A.7) may have blocked the space since the hold; an owner's block can't.
+    await this.assertNotBlocked(tx, row.id, current.spaceId, stay, current.gapMinutes);
     return { row, current };
   }
 
@@ -1004,7 +1008,12 @@ export class BookingsService {
             .from(booking)
             .where(and(eq(booking.id, current.continuesBookingId), eq(booking.status, 'confirmed')))
         ).length > 0;
-      if (bookable && parentStands && (await this.isOpen(tx, row, current))) {
+      if (
+        bookable &&
+        parentStands &&
+        (await this.isOpen(tx, row, current)) &&
+        !(await this.isBlocked(tx, current))
+      ) {
         try {
           // A savepoint: a clash rolls back this update alone, and the refund is recorded below.
           const confirmed = await tx.transaction(async (point) => {
@@ -1057,6 +1066,37 @@ export class BookingsService {
       }
       return 'refund';
     });
+  }
+
+  /**
+   * Refuses a stay a block (5A.7) keeps the space from, as the exclusion constraint refuses one a
+   * booking does: the same `SPACE_TAKEN`. Under the listing's lock, which blocks are written under.
+   */
+  private async assertNotBlocked(
+    tx: Transaction,
+    locationId: string,
+    spaceId: string,
+    stay: { start: Date; end: Date },
+    gapMinutes: number,
+  ): Promise<void> {
+    const { rows } = await tx.execute<{ blocked: boolean }>(
+      sql`select ${spaceBlocked(locationId, spaceId, stay, gapMinutes)} as blocked`,
+    );
+    if (rows[0]?.blocked) throw conflict('SPACE_TAKEN');
+  }
+
+  /** A late payment's hold whose space a block has taken since (5A.7): it goes back, as when taken. */
+  private async isBlocked(tx: Transaction, current: BookingRow): Promise<boolean> {
+    if (!current.spaceId) return true;
+    const { rows } = await tx.execute<{ blocked: boolean }>(
+      sql`select ${spaceBlocked(
+        current.locationId,
+        current.spaceId,
+        { start: current.startsAt, end: current.endsAt },
+        current.gapMinutes,
+      )} as blocked`,
+    );
+    return rows[0]?.blocked === true;
   }
 
   /** Open for the whole stay, or not; anything but the listing's answer is thrown on. */
@@ -1469,7 +1509,8 @@ export class BookingsService {
     if (standing) throw conflict('EXTENSION_EXISTS');
     const start = current.endsAt;
     const longest = new Date(start.getTime() + Math.max(...EXTENSION_MINUTES) * MINUTE_MS);
-    const [rules, [following]] = await Promise.all([
+    const reach = new Date(longest.getTime() + row.bookingGapMinutes * MINUTE_MS).toISOString();
+    const [rules, [following], { rows: blocks }] = await Promise.all([
       listingRulesIn(this.db, row.id, addDays(utcDay(start), -1), addDays(utcDay(longest), 1), {
         prices: true,
       }),
@@ -1488,11 +1529,20 @@ export class BookingsService {
             gte(booking.startsAt, start),
             // Only what the longest option could meet, so the exclusion constraint's GiST index finds
             // it, rather than every booking the space ever had.
-            sql`tstzrange(${booking.startsAt}, ${booking.blockedUntil}, '[)') && tstzrange(${start.toISOString()}::timestamptz, ${new Date(longest.getTime() + row.bookingGapMinutes * MINUTE_MS).toISOString()}::timestamptz, '[)')`,
+            sql`tstzrange(${booking.startsAt}, ${booking.blockedUntil}, '[)') && tstzrange(${start.toISOString()}::timestamptz, ${reach}::timestamptz, '[)')`,
           ),
         ),
+      // A block (5A.7) is where the extra time must stop too, the gap short of it as before a stay.
+      this.db.execute<{ starts_at: string | null }>(
+        sql`select min(k.starts_at) as starts_at from ${schema.parkingSpaceBlocks} k
+          where k.location_id = ${row.id} and k.space_id = ${spot.id}
+          and tstzrange(k.starts_at, k.ends_at, '[)') && tstzrange(${start.toISOString()}::timestamptz, ${reach}::timestamptz, '[)')`,
+      ),
     ]);
-    const next = following?.startsAt ? new Date(following.startsAt) : null;
+    const stops = [following?.startsAt, blocks[0]?.starts_at]
+      .filter((value): value is Date | string => value !== null && value !== undefined)
+      .map((value) => new Date(value).getTime());
+    const next = stops.length > 0 ? new Date(Math.min(...stops)) : null;
     return {
       start: start.toISOString(),
       options: EXTENSION_MINUTES.map((minutes) => {
@@ -1623,6 +1673,7 @@ export class BookingsService {
       end: new Date(parent.endsAt.getTime() + minutes * MINUTE_MS),
     };
     const { prices } = await this.assertOpen(tx, row, stay, { prices: true });
+    await this.assertNotBlocked(tx, row.id, spot.id, stay, row.bookingGapMinutes);
     // Lets go of the driver's other holds, an earlier choice of this extension among them (the stay's
     // gap comes back with it, by the trigger, and the new row waives it again).
     await clearForHold(tx, userId, spot.id);

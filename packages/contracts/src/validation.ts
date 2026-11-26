@@ -75,6 +75,10 @@ export const VALIDATION_MESSAGES = [
   'placeUnavailable',
   'shareInvalid',
   'sharesTotal',
+  /** An imported calendar's address (5A.7): https, a public name, no user or password. */
+  'calendarUrlInvalid',
+  /** A block's end at or before its start (5A.7): "Until" before "From", not a departure. */
+  'untilBeforeFrom',
 ] as const;
 export type ValidationMessage = (typeof VALIDATION_MESSAGES)[number];
 

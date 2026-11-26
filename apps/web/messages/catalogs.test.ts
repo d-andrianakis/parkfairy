@@ -1,4 +1,9 @@
-import { type Locale, SUPPORTED_LOCALES, VALIDATION_MESSAGES } from '@parkfairy/contracts';
+import {
+  CALENDAR_IMPORT_PROBLEMS,
+  type Locale,
+  SUPPORTED_LOCALES,
+  VALIDATION_MESSAGES,
+} from '@parkfairy/contracts';
 import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 
@@ -128,6 +133,19 @@ describe('message catalogs', () => {
   it('says στάθμευση for a stay, never παραμονή, which reads as a hotel stay (memory.md)', () => {
     const stray = Object.entries(flatten(el)).filter(([, text]) => /παραμον/i.test(text));
     expect(stray.map(([key]) => key)).toEqual([]);
+  });
+
+  it('says χώρος for a listing, never καταχώριση, as the rest of the owner area does', () => {
+    const stray = Object.entries(flatten(el)).filter(
+      ([key, text]) => key.startsWith('Owner.') && /καταχώρ/i.test(text),
+    );
+    expect(stray.map(([key]) => key)).toEqual([]);
+  });
+
+  it('says every reason an imported calendar was not fetched (5A.7)', () => {
+    for (const key of CALENDAR_IMPORT_PROBLEMS) {
+      expect(reference).toHaveProperty([`Owner.calendarSync.problem.${key}`]);
+    }
   });
 
   it('translates every validation key used by the contracts', () => {

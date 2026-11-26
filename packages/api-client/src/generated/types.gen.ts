@@ -1156,6 +1156,77 @@ export type AdminPayments = {
   };
 };
 
+export type CalendarImportProblem =
+  'unreachable' | 'blockedAddress' | 'httpError' | 'timeout' | 'tooLarge' | 'notCalendar';
+
+export type SpaceBlockInput = {
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  note: string | null;
+};
+
+export type SpaceBlock = {
+  id: string;
+  start: string;
+  end: string;
+  source: 'owner' | 'import';
+  note: string | null;
+  importId: string | null;
+};
+
+export type CalendarImportInput = {
+  url: string;
+};
+
+export type CalendarImport = {
+  id: string;
+  host: string;
+  createdAt: string;
+  syncedAt: string | null;
+  events: number | null;
+  truncated: boolean;
+  problem: CalendarImportProblem | null;
+  nextSyncAt: string;
+};
+
+export type SpaceCalendarFeed = {
+  createdAt: string;
+  lastFetchedAt: string | null;
+};
+
+export type SpaceCalendarFeedCreated = {
+  url: string;
+};
+
+export type SpaceCalendarFeedInput = {
+  locale: Locale;
+};
+
+export type OwnerSpaceCalendar = {
+  id: string;
+  name: string | null;
+  contentLocale: Locale;
+  timeZone: string;
+  spaces: Array<{
+    id: string;
+    label: string;
+  }>;
+  space: {
+    id: string;
+    label: string;
+    blocks: Array<SpaceBlock>;
+    truncated: boolean;
+    feed: SpaceCalendarFeed | null;
+    imports: Array<CalendarImport>;
+  } | null;
+};
+
+export type OwnerSpaceCalendarQuery = {
+  space?: string;
+};
+
 export type ErrorResponse = {
   statusCode: number;
   message: string | Array<string>;
@@ -3960,3 +4031,234 @@ export type FavouriteListingResponses = {
 };
 
 export type FavouriteListingResponse = FavouriteListingResponses[keyof FavouriteListingResponses];
+
+export type GetSpaceCalendarSyncData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: {
+    space?: string;
+  };
+  url: '/v1/owner/listings/{id}/calendar-sync';
+};
+
+export type GetSpaceCalendarSyncErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type GetSpaceCalendarSyncError =
+  GetSpaceCalendarSyncErrors[keyof GetSpaceCalendarSyncErrors];
+
+export type GetSpaceCalendarSyncResponses = {
+  200: OwnerSpaceCalendar;
+};
+
+export type GetSpaceCalendarSyncResponse =
+  GetSpaceCalendarSyncResponses[keyof GetSpaceCalendarSyncResponses];
+
+export type AddSpaceBlockData = {
+  body: SpaceBlockInput;
+  path: {
+    id: string;
+    spaceId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/blocks';
+};
+
+export type AddSpaceBlockErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type AddSpaceBlockError = AddSpaceBlockErrors[keyof AddSpaceBlockErrors];
+
+export type AddSpaceBlockResponses = {
+  201: SpaceBlock;
+};
+
+export type AddSpaceBlockResponse = AddSpaceBlockResponses[keyof AddSpaceBlockResponses];
+
+export type RemoveSpaceBlockData = {
+  body?: never;
+  path: {
+    id: string;
+    spaceId: string;
+    blockId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/blocks/{blockId}';
+};
+
+export type RemoveSpaceBlockErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type RemoveSpaceBlockError = RemoveSpaceBlockErrors[keyof RemoveSpaceBlockErrors];
+
+export type RemoveSpaceBlockResponses = {
+  204: void;
+};
+
+export type RemoveSpaceBlockResponse = RemoveSpaceBlockResponses[keyof RemoveSpaceBlockResponses];
+
+export type RemoveSpaceCalendarFeedData = {
+  body?: never;
+  path: {
+    id: string;
+    spaceId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/feed';
+};
+
+export type RemoveSpaceCalendarFeedErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type RemoveSpaceCalendarFeedError =
+  RemoveSpaceCalendarFeedErrors[keyof RemoveSpaceCalendarFeedErrors];
+
+export type RemoveSpaceCalendarFeedResponses = {
+  204: void;
+};
+
+export type RemoveSpaceCalendarFeedResponse =
+  RemoveSpaceCalendarFeedResponses[keyof RemoveSpaceCalendarFeedResponses];
+
+export type CreateSpaceCalendarFeedData = {
+  body: SpaceCalendarFeedInput;
+  path: {
+    id: string;
+    spaceId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/feed';
+};
+
+export type CreateSpaceCalendarFeedErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type CreateSpaceCalendarFeedError =
+  CreateSpaceCalendarFeedErrors[keyof CreateSpaceCalendarFeedErrors];
+
+export type CreateSpaceCalendarFeedResponses = {
+  201: SpaceCalendarFeedCreated;
+};
+
+export type CreateSpaceCalendarFeedResponse =
+  CreateSpaceCalendarFeedResponses[keyof CreateSpaceCalendarFeedResponses];
+
+export type AddSpaceCalendarImportData = {
+  body: CalendarImportInput;
+  path: {
+    id: string;
+    spaceId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/imports';
+};
+
+export type AddSpaceCalendarImportErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type AddSpaceCalendarImportError =
+  AddSpaceCalendarImportErrors[keyof AddSpaceCalendarImportErrors];
+
+export type AddSpaceCalendarImportResponses = {
+  201: CalendarImport;
+};
+
+export type AddSpaceCalendarImportResponse =
+  AddSpaceCalendarImportResponses[keyof AddSpaceCalendarImportResponses];
+
+export type RemoveSpaceCalendarImportData = {
+  body?: never;
+  path: {
+    id: string;
+    spaceId: string;
+    importId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/imports/{importId}';
+};
+
+export type RemoveSpaceCalendarImportErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type RemoveSpaceCalendarImportError =
+  RemoveSpaceCalendarImportErrors[keyof RemoveSpaceCalendarImportErrors];
+
+export type RemoveSpaceCalendarImportResponses = {
+  204: void;
+};
+
+export type RemoveSpaceCalendarImportResponse =
+  RemoveSpaceCalendarImportResponses[keyof RemoveSpaceCalendarImportResponses];
+
+export type SyncSpaceCalendarImportData = {
+  body?: never;
+  path: {
+    id: string;
+    spaceId: string;
+    importId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/imports/{importId}/sync';
+};
+
+export type SyncSpaceCalendarImportErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type SyncSpaceCalendarImportError =
+  SyncSpaceCalendarImportErrors[keyof SyncSpaceCalendarImportErrors];
+
+export type SyncSpaceCalendarImportResponses = {
+  200: CalendarImport;
+};
+
+export type SyncSpaceCalendarImportResponse =
+  SyncSpaceCalendarImportResponses[keyof SyncSpaceCalendarImportResponses];
+
+export type GetSpaceCalendarFeedData = {
+  body?: never;
+  path: {
+    file: string;
+  };
+  query?: never;
+  url: '/v1/calendar/feeds/{file}';
+};
+
+export type GetSpaceCalendarFeedErrors = {
+  404: ErrorResponse;
+  429: ErrorResponse;
+};
+
+export type GetSpaceCalendarFeedError =
+  GetSpaceCalendarFeedErrors[keyof GetSpaceCalendarFeedErrors];
+
+export type GetSpaceCalendarFeedResponses = {
+  200: Blob | File;
+};
+
+export type GetSpaceCalendarFeedResponse =
+  GetSpaceCalendarFeedResponses[keyof GetSpaceCalendarFeedResponses];

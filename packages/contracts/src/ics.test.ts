@@ -295,3 +295,40 @@ describe('writeIcs', () => {
     expect(text.endsWith('END:VCALENDAR\r\n')).toBe(true);
   });
 });
+
+describe('writeIcs with onInvalid (5A.7 feeds)', () => {
+  it('leaves out an event that can’t be written and says which, keeping the rest', () => {
+    const skipped: string[] = [];
+    const text = writeIcs(
+      {
+        prodId: '-//Parkfairy//Space calendar//EN',
+        events: [
+          event({ uid: 'good-1@parkfairy' }),
+          {
+            uid: 'bad-day@parkfairy',
+            summary: 'x',
+            stamp: STAMP,
+            startsOn: '2026-02-31',
+            endsOn: '2026-03-01',
+          },
+          event({ uid: 'far@parkfairy', end: new Date('+010000-01-01T00:00:00Z') }),
+          event({ uid: 'good-2@parkfairy' }),
+        ],
+      },
+      { onInvalid: (bad, error) => skipped.push(`${bad.uid}:${error.name}`) },
+    );
+    expect(skipped).toEqual(['bad-day@parkfairy:RangeError', 'far@parkfairy:RangeError']);
+    const lines = unfold(text);
+    expect(lines.filter((line) => line.startsWith('UID:'))).toEqual([
+      'UID:good-1@parkfairy',
+      'UID:good-2@parkfairy',
+    ]);
+    // Still a whole calendar: every event that began has ended.
+    expect(lines.filter((line) => line === 'BEGIN:VEVENT')).toHaveLength(2);
+    expect(lines.filter((line) => line === 'END:VEVENT')).toHaveLength(2);
+  });
+
+  it('still throws without it, as one booking’s file should', () => {
+    expect(() => write(event({ end: new Date('+010000-01-01T00:00:00Z') }))).toThrow(RangeError);
+  });
+});

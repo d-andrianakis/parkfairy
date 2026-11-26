@@ -92,6 +92,27 @@ describe('owner data', () => {
     }
   });
 
+  it('keeps other sites’ calendar addresses encrypted, and their uniqueness on a keyed hash (5A.7)', () => {
+    const columns = getTableConfig(schema.spaceCalendarImports).columns.map(
+      (column) => column.name,
+    );
+    expect(columns).not.toContain('url');
+    expect(columns).toEqual(expect.arrayContaining(['url_encrypted', 'url_hash', 'host']));
+    const unique = getTableConfig(schema.spaceCalendarImports).indexes.find(
+      (index) => index.config.name === 'space_calendar_imports_space_url_idx',
+    );
+    expect(unique?.config.columns.map((column) => (column as { name: string }).name)).toEqual([
+      'space_id',
+      'url_hash',
+    ]);
+  });
+
+  it('keeps a calendar feed’s secret as its hash only (5A.7)', () => {
+    const columns = getTableConfig(schema.spaceCalendarFeeds).columns.map((column) => column.name);
+    expect(columns).toContain('token_hash');
+    expect(columns).not.toContain('token');
+  });
+
   it('keeps addresses and secrets out of the email outbox', () => {
     const columns = getTableConfig(schema.emailOutbox).columns.map((column) => column.name);
     expect(columns).not.toContain('email');

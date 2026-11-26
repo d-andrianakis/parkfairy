@@ -17,6 +17,8 @@ export const BOOKING_EMAIL_KINDS = [
   'booking-cancelled-by-driver',
   // To each owner: a driver found a car in their space (5A.4). The earlier stay may have overrun.
   'booking-space-occupied-reported',
+  // To each owner: an imported calendar (5A.7) now has an event over a booking that stands.
+  'calendar-import-conflict',
   // To the primary owner, when a co-owner or a manager called a booking off (#69).
   'booking-cancelled-by-team',
   // To a booking's owners: support called it off, with the driver refunded in full (#82); and who
@@ -173,6 +175,15 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
         action: 'Δείτε τις παλαιότερες κρατήσεις',
         note: 'Ο οδηγός μεταφέρθηκε σε άλλη θέση ή, αν δεν υπήρχε ελεύθερη, του επιστράφηκε ολόκληρο το ποσό. Αν η προηγούμενη κράτηση της θέσης υπέρβηκε τον χρόνο της, μπορείτε να κάνετε «Αναφορά υπέρβασης χρόνου» από τη σελίδα των παλαιότερων κρατήσεων.',
       },
+      'calendar-import-conflict': {
+        subject: (_reference, listing) =>
+          `Ημερολόγιο άλλου ιστότοπου συμπίπτει με κράτηση στον χώρο «${listing}»`,
+        heading: 'Ένα ημερολόγιο άλλου ιστότοπου συμπίπτει με κράτηση',
+        body: (listing) =>
+          `Ένα ημερολόγιο που προστέθηκε για μια θέση στον χώρο «${listing}» έχει πλέον συμβάν την ώρα της κράτησης που φαίνεται παρακάτω. Η κράτηση ισχύει: το Parkfairy δεν ακυρώνει ποτέ κράτηση εξαιτίας άλλου ημερολογίου.`,
+        action: 'Δείτε τις κρατήσεις',
+        note: 'Αν η θέση κλείστηκε και στον άλλο ιστότοπο, ακυρώστε εσείς μία από τις δύο κρατήσεις. Αν ακυρώσετε εδώ, ο οδηγός παίρνει πίσω ολόκληρο το ποσό.',
+      },
       'booking-received': {
         subject: (_reference, listing) => `Νέα κράτηση για τον χώρο «${listing}»`,
         heading: 'Έχετε νέα κράτηση',
@@ -311,6 +322,14 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
           `A driver with a booking at “${listing}” found a car in their space. The space shown below is the one that was occupied.`,
         action: 'See past bookings',
         note: 'The driver was moved to another space or, if none was free, refunded in full. If the booking before theirs on that space overran, you can report it from the past bookings page.',
+      },
+      'calendar-import-conflict': {
+        subject: (_reference, listing) => `Another calendar clashes with a booking at “${listing}”`,
+        heading: 'A calendar from another site clashes with a booking',
+        body: (listing) =>
+          `A calendar brought in for a space at “${listing}” now has an event during the booking shown below. The booking stands: Parkfairy never cancels a booking because of another calendar.`,
+        action: 'See the bookings',
+        note: 'If the space was booked on the other site too, cancel one of the two bookings yourself. If you cancel here, the driver gets all of their money back.',
       },
       'booking-received': {
         subject: (_reference, listing) => `New booking for “${listing}”`,

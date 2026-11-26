@@ -47,6 +47,19 @@ const EnvSchema = z
     /** For S3-compatible stores; leave empty for AWS. */
     S3_ENDPOINT: z.preprocess(emptyToUndefined, z.url().optional()),
     OBJECT_STORE_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
+    /**
+     * Base64 of 32 random bytes; encrypts other sites' calendar addresses (5A.7). A key of its own,
+     * shared with the worker, which never gets OWNER_DATA_KEY. Derived on this machine if left out.
+     */
+    CALENDAR_URL_KEY: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .refine((key) => Buffer.from(key, 'base64').length === 32, {
+          message: 'CALENDAR_URL_KEY must be the base64 of 32 bytes',
+        })
+        .optional(),
+    ),
     /** Base64 of 32 random bytes; encrypts tax numbers and birth dates. */
     OWNER_DATA_KEY: z.preprocess(
       emptyToUndefined,
@@ -107,6 +120,10 @@ const EnvSchema = z
     // Keyed on the origin, not NODE_ENV: staging must not keep owners' documents on one disk.
     message: 'S3_BUCKET is required unless BETTER_AUTH_URL is this machine',
     path: ['S3_BUCKET'],
+  })
+  .refine((env) => env.CALENDAR_URL_KEY || isLoopback(env.BETTER_AUTH_URL), {
+    message: 'CALENDAR_URL_KEY is required unless BETTER_AUTH_URL is this machine',
+    path: ['CALENDAR_URL_KEY'],
   })
   .refine((env) => env.OWNER_DATA_KEY || isLoopback(env.BETTER_AUTH_URL), {
     message: 'OWNER_DATA_KEY is required unless BETTER_AUTH_URL is this machine',

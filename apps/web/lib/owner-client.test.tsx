@@ -70,6 +70,21 @@ describe('useOwnerError', () => {
     }
   });
 
+  it('knows every refusal of the space calendars (5A.7), in words of ours', async () => {
+    const { CALENDAR_SYNC_ERROR_CODES } = await import('@parkfairy/contracts');
+    const generic = catalogs.el.Owner.errors.generic;
+    for (const code of CALENDAR_SYNC_ERROR_CODES) {
+      expect(catalogs.en.Owner.errors, code).toHaveProperty(code);
+      expect(catalogs.el.Owner.errors, code).toHaveProperty(code);
+      expect(translate()({ code }), code).not.toBe(generic);
+    }
+  });
+
+  it('counts the bookings in the way of a block, one when it isn’t said', () => {
+    expect(translate()({ code: 'SPACE_BOOKED', bookings: 3 })).toMatch(/^Υπάρχουν 3 κρατήσεις/);
+    expect(translate()({ code: 'SPACE_BOOKED' })).toMatch(/^Υπάρχει μία κράτηση/);
+  });
+
   it('says which invitation cap was met, in Greek too', () => {
     expect(translate()({ code: 'TOO_MANY_INVITES', limit: 'day' })).toMatch(/^Στείλατε/);
     expect(translate()({ code: 'TOO_MANY_INVITES', limit: 'address' })).toMatch(

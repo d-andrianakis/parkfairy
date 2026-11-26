@@ -249,8 +249,54 @@ test.describe('signed in', () => {
     expect(scripts).not.toContain("'unsafe-");
   });
 
+  test('space calendars cannot be changed from another site (5A.7)', async ({ page }) => {
+    await page.goto('/en');
+    const headers = { origin: 'https://evil.example' };
+    const listing = '11111111-1111-4111-8111-111111111111';
+    const space = `/api/v1/owner/listings/${listing}/calendar-sync/spaces/${listing}`;
+    const writes = [
+      page.request.post(`${space}/blocks`, { headers, data: {} }),
+      page.request.delete(`${space}/blocks/${listing}`, { headers }),
+      page.request.post(`${space}/feed`, { headers, data: { locale: 'en' } }),
+      page.request.delete(`${space}/feed`, { headers }),
+      page.request.post(`${space}/imports`, {
+        headers,
+        data: { url: 'https://cal.example.com/a.ics' },
+      }),
+      page.request.delete(`${space}/imports/${listing}`, { headers }),
+      page.request.post(`${space}/imports/${listing}/sync`, { headers }),
+    ];
+    for (const response of await Promise.all(writes)) {
+      expect(response.status(), response.url()).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'INVALID_ORIGIN' });
+    }
+  });
+
   test('sign-in ignores off-site return URLs', async ({ page }) => {
     await page.goto('/en/sign-in?next=//evil.example/phish');
     await expect(page).toHaveURL('/en/account');
+  });
+});
+
+test.describe('space calendars signed out (5A.7)', () => {
+  const listing = '11111111-1111-4111-8111-111111111111';
+
+  test('the page asks to sign in, and the API answers 401', async ({ page, request }) => {
+    await page.goto(`/en/owner/listings/${listing}/calendar-sync`);
+    await expect(page).toHaveURL(/\/en\/sign-in/);
+    expect((await request.get(`/api/v1/owner/listings/${listing}/calendar-sync`)).status()).toBe(
+      401,
+    );
+  });
+
+  test('a made-up feed address is a 404 that keeps nothing and sets nothing', async ({
+    request,
+  }) => {
+    const response = await request.get(`/api/v1/calendar/feeds/${'A'.repeat(43)}.ics`);
+    expect(response.status()).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'FEED_NOT_FOUND' });
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['x-robots-tag']).toBe('noindex');
+    expect(response.headers()['set-cookie']).toBeUndefined();
   });
 });

@@ -1,22 +1,24 @@
 import { createServer } from 'node:http';
 
-import { createDatabase } from '@parkfairy/database';
+import { createDatabase, createFieldCrypto, fieldKey } from '@parkfairy/database';
 import { type ConnectionOptions, Queue, Worker } from 'bullmq';
 import { pino } from 'pino';
 
 import { chooseEmailTransport } from './email-transport.js';
 import { loadEnv } from './env.js';
 import { paymentsGatewayFor } from './payments-gateway.js';
+import { calendarImportsProcessor } from './processors/calendar-imports.js';
 import { maintenanceProcessor } from './processors/maintenance.js';
 import { ownerEmailsProcessor } from './processors/owner-emails.js';
 import { paymentsProcessor } from './processors/payments.js';
-import { jobHandler, prepareQueue, type QueueProcessor } from './queues.js';
+import { jobHandler, prepareQueue, type QueueProcessor, QUEUES } from './queues.js';
 import { createShutdown } from './shutdown.js';
 
 const processors: QueueProcessor[] = [
   maintenanceProcessor,
   ownerEmailsProcessor,
   paymentsProcessor,
+  calendarImportsProcessor,
 ];
 
 const env = loadEnv();
@@ -43,6 +45,10 @@ const email = {
 };
 
 const payments = paymentsGatewayFor(env);
+// Other sites' calendar addresses (5A.7), the API's same key; the env check made sure there is one.
+const calendarCrypto = createFieldCrypto(
+  fieldKey(env.CALENDAR_URL_KEY, env.BETTER_AUTH_SECRET ?? '', 'calendar-urls'),
+);
 
 const queues: Queue[] = [];
 const workers: Worker[] = [];
@@ -63,6 +69,8 @@ for (const processor of processors) {
         logger: logger.child({ queue: processor.queue, job: job.name }),
         email,
         payments,
+        // Only the calendar's jobs hold its key.
+        calendarCrypto: processor.queue === QUEUES.calendar ? calendarCrypto : undefined,
       }),
       stopping.signal,
     ),

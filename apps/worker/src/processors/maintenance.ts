@@ -1,5 +1,6 @@
 import {
   deleteEndedHoursExceptions,
+  deleteEndedSpaceBlocks,
   deleteStaleHolds,
   deleteUnconfirmedAccounts,
   expireLapsedHolds,
@@ -36,6 +37,8 @@ export const maintenanceProcessor: QueueProcessor = {
     { id: 'delete-unconfirmed-accounts', everyMs: DAY_MS / 4 },
     // Often enough that an entry goes within hours of its last day.
     { id: 'delete-ended-hours-exceptions', everyMs: DAY_MS / 4 },
+    // Blocks of spaces (5A.7) that ended a day ago or more.
+    { id: 'delete-ended-space-blocks', everyMs: DAY_MS / 4 },
     // Availability already reads a lapsed hold as free; this lets the exclusion constraint too,
     // so a confirmation after the hold (decision #3) sees the space as it is.
     { id: 'expire-lapsed-holds', everyMs: 60_000 },
@@ -61,6 +64,11 @@ export const maintenanceProcessor: QueueProcessor = {
       case 'delete-ended-hours-exceptions': {
         const deleted = await deleteEndedHoursExceptions(db, new Date());
         logger.info({ deleted }, 'ended closures and special hours deleted');
+        return { deleted };
+      }
+      case 'delete-ended-space-blocks': {
+        const deleted = await deleteEndedSpaceBlocks(db, new Date(Date.now() - DAY_MS));
+        logger.info({ deleted }, 'ended space blocks deleted');
         return { deleted };
       }
       case 'expire-lapsed-holds': {

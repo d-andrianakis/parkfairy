@@ -2,6 +2,7 @@ export * from './admin.js';
 export * from './areas.js';
 export * from './auth.js';
 export * from './bookings.js';
+export * from './calendar-sync.js';
 export * from './common.js';
 export * from './earnings.js';
 export * from './extensions.js';

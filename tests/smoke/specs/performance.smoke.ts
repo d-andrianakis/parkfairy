@@ -255,6 +255,23 @@ test.describe('signed in', () => {
     }
   });
 
+  test('space calendars stay within the first-visit budget (5A.7)', async ({ page }) => {
+    const headers = { origin: WEB_URL };
+    const created = await page.request.post('/api/v1/owner/listings', { headers });
+    expect(created.status()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    try {
+      // With a space, so the page's client forms are there to weigh.
+      await page.request.put(`/api/v1/owner/listings/${id}/spaces`, {
+        headers,
+        data: { spaces: [{ label: 'K1', features: [], hourlyRateMinor: null }] },
+      });
+      await expectWithinBudget(page, `/en/owner/listings/${id}/calendar-sync`);
+    } finally {
+      await page.request.delete(`/api/v1/owner/listings/${id}`, { headers });
+    }
+  });
+
   test('a listing page with its space picker stays within the first-visit budget', async ({
     page,
   }) => {

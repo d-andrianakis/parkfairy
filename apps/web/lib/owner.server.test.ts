@@ -6,6 +6,7 @@ import {
   loadOwnerListing,
   loadOwnerOnboarding,
   loadOwnerProfile,
+  loadSpaceCalendar,
 } from './owner.server';
 
 vi.mock('server-only', () => ({}));
@@ -22,6 +23,7 @@ const api = vi.hoisted(() => ({
   getOwnerListing: vi.fn(),
   getOwnerOnboarding: vi.fn(),
   getOwnerProfile: vi.fn(),
+  getSpaceCalendarSync: vi.fn(),
 }));
 vi.mock('@parkfairy/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@parkfairy/api-client')>()),
@@ -42,6 +44,7 @@ beforeEach(() => {
 describe.each([
   ['loadOwnerListing', loadOwnerListing, api.getOwnerListing],
   ['loadOwnerClosures', loadOwnerClosures, api.getListingHoursExceptions],
+  ['loadSpaceCalendar', (id: string) => loadSpaceCalendar(id, undefined), api.getSpaceCalendarSync],
 ] as const)('%s', (_name, load, call) => {
   it('returns the listing', async () => {
     call.mockResolvedValue({ data: LISTING, response: new Response() });
@@ -69,6 +72,20 @@ describe.each([
     await expect(load('a')).resolves.toBe('unavailable');
     call.mockRejectedValue(new Error('timed out'));
     await expect(load('a')).resolves.toBe('unavailable');
+  });
+});
+
+describe('loadSpaceCalendar', () => {
+  it('asks for the space named, and for none when none is', async () => {
+    api.getSpaceCalendarSync.mockResolvedValue({ data: LISTING, response: new Response() });
+    await loadSpaceCalendar('a', 'b');
+    expect(api.getSpaceCalendarSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: { id: 'a' }, query: { space: 'b' } }),
+    );
+    await loadSpaceCalendar('a', undefined);
+    expect(api.getSpaceCalendarSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: { id: 'a' }, query: {} }),
+    );
   });
 });
 

@@ -628,6 +628,47 @@ describe('payments (Stripe in test mode, faked: decision #47)', () => {
       expect(stripe.gateway.refundPayment).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ['a hold that ran out', true],
+      ['a hold still running', false],
+    ])(
+      'gives the payment back for %s when the space was made unavailable meanwhile (5A.7)',
+      async (_, lapsed) => {
+        const driver = await person();
+        const { held, intent } = await heldAndPaying(driver);
+        if (lapsed) {
+          await db
+            .update(schema.bookings)
+            .set({ holdExpiresAt: sql`now() - interval '1 minute'` })
+            .where(eq(schema.bookings.id, held.id));
+          await expireLapsedHolds(db, new Date());
+        }
+        const stored = await row(held.id);
+        // A block over the stay, as an imported calendar's event lands while the driver pays.
+        await db.insert(schema.parkingSpaceBlocks).values({
+          locationId: stored.locationId,
+          spaceId: stored.spaceId ?? '',
+          source: 'owner',
+          startsAt: stored.startsAt,
+          endsAt: stored.endsAt,
+        });
+        stripe.setPayment(intent, { status: 'succeeded' });
+        await deliver(
+          signedEvent('payment_intent.succeeded', { id: intent, object: 'payment_intent' }),
+        ).expect(200);
+        expect(stripe.gateway.refundPayment).toHaveBeenCalledWith(intent, 'not_bookable');
+        const seen = BookingSchema.parse(
+          (await api(driver, 'get', `/bookings/${held.id}`).expect(200)).body,
+        );
+        expect(seen).toMatchObject({
+          status: lapsed ? 'expired' : 'released',
+          payment: 'refunded',
+        });
+        expect(await emailsAbout(held.id)).toEqual([{ kind: 'booking-payment-refunded' }]);
+        expect((await row(held.id)).vehiclePlate).toBeNull();
+      },
+    );
+
     it('gives the money back for a hold let go, or an amount not the booking’s', async () => {
       const driver = await person();
       const released = await heldAndPaying(driver);

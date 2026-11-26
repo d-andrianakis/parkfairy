@@ -1,4 +1,4 @@
-import type { Database } from '@parkfairy/database';
+import type { Database, FieldCrypto } from '@parkfairy/database';
 import type { EmailTransport } from '@parkfairy/email';
 import type { PaymentsGateway } from '@parkfairy/payments';
 import type { Job, Queue } from 'bullmq';
@@ -12,6 +12,8 @@ export const QUEUES = {
   email: 'email',
   /** Money Stripe moves: refunds owed, owners' transfers, lapsed payments, the ledger's check. */
   payments: 'payments',
+  /** Other platforms' calendars brought in for a space (5A.7), fetched every 30 minutes. */
+  calendar: 'calendar',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
@@ -24,6 +26,11 @@ export interface ProcessorContext {
     /** The transport's pace, which sizes the sender's claims to the time it has. */
     sendsPerSecond: number;
   };
+  /**
+   * Reads other sites' calendar addresses, stored encrypted (5A.7): given to the `calendar` queue's
+   * processor only, so no other job holds the key.
+   */
+  calendarCrypto?: FieldCrypto | undefined;
   /** Stripe, where configured (the `payments` queue); without it nothing was paid for. */
   payments?: PaymentsGateway | null | undefined;
   /**

@@ -5,6 +5,8 @@ import { loadEnv } from './env.js';
 const base = {
   REDIS_URL: 'redis://localhost:6380',
   DATABASE_URL: 'postgres://u:p@localhost:5434/db',
+  BETTER_AUTH_SECRET: 'a-local-secret',
+  CALENDAR_URL_KEY: Buffer.alloc(32, 3).toString('base64'),
 };
 
 describe('worker loadEnv', () => {
@@ -78,5 +80,30 @@ describe('worker loadEnv', () => {
 
   it('refuses to start without Redis', () => {
     expect(() => loadEnv({ DATABASE_URL: base.DATABASE_URL })).toThrow(/REDIS_URL/);
+  });
+
+  it('reads other sites’ calendar addresses with their own key, derived only on this machine (5A.7)', () => {
+    const key = Buffer.alloc(32, 7).toString('base64');
+    expect(loadEnv({ ...base, CALENDAR_URL_KEY: key }).CALENDAR_URL_KEY).toBe(key);
+    // Derived from the session secret only when BETTER_AUTH_URL says, in so many words, this machine.
+    const { CALENDAR_URL_KEY: _key, ...keyless } = base;
+    const local = { ...keyless, BETTER_AUTH_URL: 'http://localhost:3000' };
+    expect(loadEnv(local).CALENDAR_URL_KEY).toBeUndefined();
+    expect(() => loadEnv(keyless)).toThrow(
+      /CALENDAR_URL_KEY is required unless BETTER_AUTH_URL is set/,
+    );
+    const { BETTER_AUTH_SECRET: _secret, ...secretless } = local;
+    expect(() => loadEnv(secretless)).toThrow(/CALENDAR_URL_KEY, or BETTER_AUTH_SECRET/);
+    expect(() =>
+      loadEnv({
+        ...keyless,
+        BETTER_AUTH_URL: 'https://parkfairy.example',
+        RESEND_API_KEY: 'k',
+        EMAIL_FROM: 'a@b.c',
+      }),
+    ).toThrow(/CALENDAR_URL_KEY is required/);
+    expect(() => loadEnv({ ...local, CALENDAR_URL_KEY: 'c2hvcnQ=' })).toThrow(/base64 of 32 bytes/);
+    // The tax numbers' key is no setting of the worker's.
+    expect(loadEnv({ ...local, OWNER_DATA_KEY: key })).not.toHaveProperty('OWNER_DATA_KEY');
   });
 });

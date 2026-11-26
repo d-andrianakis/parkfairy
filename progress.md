@@ -1976,7 +1976,7 @@ only (#46).
         swallowed case, the gap check, `reminderStillDue`, a positive control, the time-of-day tests now skip visibly,
         GET once extended). Left: a deterministic race against the sweep, pricing across a clock change
   - [x] **Contracts & docs:** OpenAPI and client regenerated, migrations 0052, 0053 and 0054 reviewed, memory.md
-  - [x] **The gate** (2026-11-22): `format:check`, `lint`, `typecheck`, `build`, `db:migrate`, `db:generate` (no
+  - [x] **The gate** (2026-11-26, after the encryption and its own key): `format:check`, `lint`, `typecheck`, `build`, `db:migrate`, `db:generate` (no
         changes), `api:generate` (stable), `pnpm test` (all green) and `test:smoke` (313 passed, 4 skipped)
   - [ ] Manual NVDA and VoiceOver: the options in browse and focus mode (disabled ones are skipped by Tab and arrows),
         "Holding the time…", landing on the held extension
@@ -2031,7 +2031,72 @@ only (#46).
   - [ ] Native speaker: `Estimator.*`, `Owner.prices.suggestion*`, `useSuggestion`, `Home.steps.park.text`,
         `Home.accountText`. Questions: «Πόσα θα μπορούσε να σας αποφέρει ο χώρος σας;»; «χρεώνουν συνήθως» for a
         median; «στην περιοχή Αεροδρόμιο Θεσσαλονίκης»; «Υπολογισμός» for Estimate
-- [ ] **5A.7 Calendar sync (L):** iCal export, per-space blocks, iCal import (SSRF-safe fetch)
+- [~] **5A.7 Calendar sync (L, 2026-11-22):** an owner, co-owner or manager (#69) makes one space unavailable for a
+  while on the half hours (`parking_space_blocks`; refused while a booking or a running hold meets it, the gap counted, as
+  closures #27), gives each space a private iCal feed per person (`GET /calendar/feeds/:token.ics`, the secret hashed and
+  shown once, no names, plates, references or notes, the role and suspension re-checked at every read), and brings in up
+  to three other calendars per space, fetched by the worker every 30 minutes over https from public addresses only, their
+  events becoming blocks that never cancel a booking (the owners are emailed of a clash). Availability (search, the
+  listing page, holds, confirming, late payments, extensions, occupied moves) counts blocks. `/owner/listings/:id/calendar-sync`,
+  a space at a time. Migration 0055 (three tables, a GiST index, the owner-only overlap rule, one email kind). Decisions
+  #90–#93. Left: the points under Open, below
+  - [x] **Implemented** behind the API's authorization rules (every route from `runsListing`; space, block and import ids
+        held to the listing; another listing's is the same 404)
+  - [x] **Unit tests:** contracts (`calendar-sync.test.ts`, the writer's `onInvalid` in `ics.test.ts`), the worker
+        (`safe-fetch.test.ts`: every refused range, the socket's own lookup, redirects, limits; `ics-read.test.ts`: zones,
+        whole days, clock changes, durations, what is skipped, times only; the processor: claims, the time budget, no address
+        in a log, a failure waiting for the other fetchers; the maintenance sweep), the email kind, log redaction, web (the
+        forms, the feed panel and its focus, the import limit, the page in both languages with the 24-hour clock, the loader,
+        every refusal translated, the catalog guards); integration (`calendar-sync.integration.test.ts`, 51: who may, every
+        route signed out, real ids of others, co-owners and managers and their feeds ending as they leave, blocks against
+        bookings and holds, limits, races, availability on search, the listing page and moves, extensions, the feed's
+        contents and revocation and its own rate limit, imports and the claim filter, the account limit, clock changes, the
+        database's definitions; and two late payments in `payments.integration.test.ts`). Deliberate breaks of the
+        availability union, the extension check, the late-payment check and the claim filter were each caught
+  - [x] **Smoke test:** `calendar-sync.smoke.ts` (from the dashboard, the picker, blocking, a hold refused, the feed read
+        with no session and replaced and stopped, an import with only its host shown, a refused address, the removal notice,
+        Greek at 320 px); the page in `accessibility.smoke.ts` (both languages, dark, the error from the keyboard) and
+        `performance.smoke.ts`; cross-site writes, signed out and a made-up feed address in `security.smoke.ts`
+  - [x] **Security** review: no critical or high. Fixed: the Medium (one account's drafts could fill the one sync queue:
+        only listings in review, sent back or live, on spaces in use, of owners not suspended, are fetched; 60 imports an
+        account; a run claims again while time is left), feeds of a space out of use (served nothing, still revocable), feeds
+        outliving a member (dropped as they leave), the stored address normalised, a trailing dot, IPv6 allowed as global
+        unicast only, the clash email's dedupe by space, our ids out of feed UIDs, the feed limited per address of it, not per
+        visitor; the import address stored encrypted, bound to its row, unique by a keyed hash per space (the product
+        owner's answer, 2026-11-22), with a key of its own (`CALENDAR_URL_KEY`, given to the worker's calendar jobs
+        only, so the worker never holds the tax numbers' key); an address that won't decrypt is put off six hours and
+        logged as an error, the owner told nothing
+  - [x] **Performance** review: fixed the High (a fixed ceiling of 360 calendars per cycle: a run claims again within 40 s),
+        an unchanged calendar no longer rewrites its blocks under the listing's lock, every fetcher settles before a run
+        fails, the sweep counts rather than returns. Measured: the search probe +15 µs per listing, the page 0.9 ms, the claim
+        0.05 ms. Open (memory.md): search at 10k listings with the union, a feed `ETag`, 0055's CHECK `NOT VALID` on a big
+        `email_outbox`
+  - [x] **Accessibility** review: fixed the problem as a state not an alert, the focus after stopping and at the import
+        limit, the removal notice naming what went, a heading over the add form, ranges in words ("from … to …"), Greek runs
+        in notes, `lang` on the options, long hosts wrapping, the time field holding the error, a hint on stopping, the copy
+        fallback said. Left: manual passes (below)
+  - [x] **i18n** review: fixed the 24-hour clock in Greek, «χώρος» not «καταχώριση» (with a guard), «συμβάν» for events, the
+        email not saying "you added", the apostrophe, plurals, pronouns, the busy states, the hosts' wording, the zone's name
+        in the page's language, the interval from its constant, the feed's titles and name with the listing's
+  - [x] **Test review:** the gaps listed fixed (availability paths, the late payment, the extension, races, every route
+        signed out, co-owners, feed contents, the page and its loader, the error mapping, DST, fixed wall times, the database
+        definitions, sibling smoke specs)
+  - [x] **Contracts & docs:** OpenAPI and client regenerated, migration 0055 reviewed, memory.md
+  - [x] **The gate** (2026-11-22): `format:check`, `lint`, `typecheck`, `build`, `db:migrate` twice, `db:generate` (no
+        changes), `api:generate` (stable), `pnpm test` (all green) and `test:smoke` (333 passed, 4 skipped)
+  - [ ] Manual NVDA and VoiceOver: block ranges read in both languages, the focus on the one-time address and its hint (the
+        long address not read at length), after "Stop sharing" and after the third calendar, the removal notice, the Greek
+        voice on the space picker's label
+  - [ ] Native speaker: `Owner.calendarSync.*`, `Owner.errors.{SPACE_BOOKED, BLOCK_OVERLAP, BLOCK_IN_PAST, BLOCK_LIMIT,
+IMPORT_LIMIT, IMPORT_ACCOUNT_LIMIT, IMPORT_EXISTS, SYNC_TOO_SOON}`, `Owner.dashboard.calendarSync`,
+        `Owner.managed.calendarSync`, `Validation.calendarUrlInvalid`, `untilBeforeFrom`, the `calendar-import-conflict`
+        email, the feed's titles (`FEED_TEXT`). Questions: «συμβάν» or «γεγονός»; «ιστότοπος» for another site; «μη
+        διαθέσιμη» for a space beside «κλειστές ημέρες» for the listing; «κρατώ» or «κλείνω» θέση on a page about closed
+        days; «Ώρα Ανατολικής Ευρώπης» or «ώρα Ελλάδας»
+  - [ ] **Open:** search's cost of the blocks probe at 10k listings
+        (a per-listing "blocks until" would skip it); a block the spring-forward gap folds to nothing answers
+        `BLOCK_IN_PAST`, which is not why; a feed `ETag`; 0055 on a big `email_outbox` (`NOT VALID`); a paid hold an imported
+        block lands on is refused and refunded (a hold is not a booking, so "import never cancels" holds)
 - [ ] **5A.8 Request-to-book (L, money):** manual capture, `requested` / `declined`, 24 h window
 - [ ] **5A.9 Ratings and reviews, both directions (L):** mutual reveal (#89), moderation
 - [ ] **5A.10 Tax-year earnings statements (M):** per-payee gross and commission, CSV, DAC7-shaped
@@ -2061,7 +2126,8 @@ only (#46).
 - [ ] Address search in production: `MAPBOX_SEARCH_TOKEN` (no URL restrictions, search scopes only,
       never the public token), the public token restricted to the site's URLs and the map's scopes,
       Mapbox usage alerts, and the hourly budget and per-visitor cap checked against real use
-- [ ] Owner onboarding in production: `OWNER_DATA_KEY`, `S3_BUCKET` and a role with
+- [ ] Owner onboarding in production: `OWNER_DATA_KEY` (the API only), `CALENDAR_URL_KEY` (5A.7: the API and the
+      worker, the same value), `S3_BUCKET` and a role with
       `s3:ListBucket` (without it a missing photo is a 500 rather than a 404), `MAPBOX_PUBLIC_TOKEN`
       and a card on the account for permanent geocoding, `UV_THREADPOOL_SIZE=16`, a CDN in front of
       media, and a repeat of the upload burst in the production image with a memory limit and

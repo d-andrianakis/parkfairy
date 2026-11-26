@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 
 import { PlaceWords } from '@/components/parking/place-words';
 import { Link } from '@/i18n/navigation';
-import { CALENDAR_HREF, closuresHref, ownerBookingsHref } from '@/lib/owner-href';
+import { CALENDAR_HREF, calendarSyncHref, closuresHref, ownerBookingsHref } from '@/lib/owner-href';
 
 const LINK = 'text-primary underline underline-offset-4 hover:decoration-2';
 
@@ -59,6 +59,11 @@ export function ManagedListings({ listings }: { listings: Managed['listings'] })
                 <li>
                   <Link href={closuresHref(listing.id)} className={LINK}>
                     {t('closures')}
+                  </Link>
+                </li>
+                <li>
+                  <Link href={calendarSyncHref(listing.id)} className={LINK}>
+                    {t('calendarSync')}
                   </Link>
                 </li>
               </ul>

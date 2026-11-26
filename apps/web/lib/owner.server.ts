@@ -12,6 +12,7 @@ import {
   getOwnerOnboarding,
   getOwnerPayouts,
   getOwnerProfile,
+  getSpaceCalendarSync,
   type ListingOwners,
   type ManagedListings,
   type OwnerListing,
@@ -20,6 +21,7 @@ import {
   type OwnerOtherListings,
   type OwnerPayouts,
   type OwnerProfile,
+  type OwnerSpaceCalendar,
   type PriceSuggestion,
 } from '@parkfairy/api-client';
 import { headers } from 'next/headers';
@@ -111,6 +113,26 @@ export const loadOwnerClosures = cache(
       const { data, response } = await getListingHoursExceptions({
         ...(await request()),
         path: { id },
+      });
+      if (data) return data;
+      return response?.status === 404 ? 'not-found' : 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  },
+);
+
+/** One space's blocks, feed and imported calendars (5A.7), and the listing's spaces; or why not. */
+export const loadSpaceCalendar = cache(
+  async (
+    id: string,
+    space: string | undefined,
+  ): Promise<OwnerSpaceCalendar | 'not-found' | 'unavailable'> => {
+    try {
+      const { data, response } = await getSpaceCalendarSync({
+        ...(await request()),
+        path: { id },
+        query: space ? { space } : {},
       });
       if (data) return data;
       return response?.status === 404 ? 'not-found' : 'unavailable';

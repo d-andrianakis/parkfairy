@@ -20,7 +20,7 @@ import {
   OWNER_LISTINGS_MAX,
   SHARE_BPS_PER_PERCENT,
 } from '@parkfairy/contracts';
-import { type Database, hashInviteToken, schema } from '@parkfairy/database';
+import { type Database, dropCalendarFeeds, hashInviteToken, schema } from '@parkfairy/database';
 import { and, type AnyColumn, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
@@ -503,8 +503,10 @@ export class ListingOwnersService {
       const gone = await tx
         .delete(managers)
         .where(and(eq(managers.id, managerId), eq(managers.locationId, listingId)))
-        .returning({ id: managers.id });
-      if (gone.length === 0) throw notFound('MANAGER_NOT_FOUND');
+        .returning({ id: managers.id, userId: managers.userId });
+      if (!gone[0]) throw notFound('MANAGER_NOT_FOUND');
+      // Their space calendars' addresses go with them (5A.7).
+      await dropCalendarFeeds(tx, listingId, gone[0].userId);
     });
   }
 
@@ -524,10 +526,15 @@ export class ListingOwnersService {
   async leave(userId: string, listingId: string): Promise<void> {
     // A manager (#70): their own row, nothing else of the listing's changes.
     if (UUID.test(listingId)) {
-      const gone = await this.db
-        .delete(managers)
-        .where(and(eq(managers.locationId, listingId), eq(managers.userId, userId)))
-        .returning({ id: managers.id });
+      const gone = await this.db.transaction(async (tx) => {
+        const rows = await tx
+          .delete(managers)
+          .where(and(eq(managers.locationId, listingId), eq(managers.userId, userId)))
+          .returning({ id: managers.id });
+        // Their space calendars' addresses go with them (5A.7).
+        if (rows.length > 0) await dropCalendarFeeds(tx, listingId, userId);
+        return rows;
+      });
       if (gone.length > 0) return;
     }
     await this.change(userId, listingId, async (tx, me) => {
@@ -738,6 +745,12 @@ export class ListingOwnersService {
       )
       .returning({ shareBps: owners.shareBps });
     if (!gone) throw notFound('OWNER_NOT_FOUND');
+    // Their space calendars' addresses go with them (5A.7).
+    await dropCalendarFeeds(
+      tx,
+      listingId,
+      sql`select ${schema.ownerProfiles.userId} from ${schema.ownerProfiles} where ${schema.ownerProfiles.id} = ${ownerId}`,
+    );
     // An offer of the primary role to them goes with them.
     await tx
       .update(handovers)

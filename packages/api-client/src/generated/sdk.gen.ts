@@ -9,6 +9,12 @@ import type {
   AcceptListingInviteData,
   AcceptListingInviteErrors,
   AcceptListingInviteResponses,
+  AddSpaceBlockData,
+  AddSpaceBlockErrors,
+  AddSpaceBlockResponses,
+  AddSpaceCalendarImportData,
+  AddSpaceCalendarImportErrors,
+  AddSpaceCalendarImportResponses,
   ApproveAdminListingData,
   ApproveAdminListingErrors,
   ApproveAdminListingResponses,
@@ -36,6 +42,9 @@ import type {
   CreateOwnerListingData,
   CreateOwnerListingErrors,
   CreateOwnerListingResponses,
+  CreateSpaceCalendarFeedData,
+  CreateSpaceCalendarFeedErrors,
+  CreateSpaceCalendarFeedResponses,
   DecideAdminDisputeData,
   DecideAdminDisputeErrors,
   DecideAdminDisputeResponses,
@@ -172,6 +181,12 @@ import type {
   GetReadinessData,
   GetReadinessErrors,
   GetReadinessResponses,
+  GetSpaceCalendarFeedData,
+  GetSpaceCalendarFeedErrors,
+  GetSpaceCalendarFeedResponses,
+  GetSpaceCalendarSyncData,
+  GetSpaceCalendarSyncErrors,
+  GetSpaceCalendarSyncResponses,
   HoldParkingSpaceData,
   HoldParkingSpaceErrors,
   HoldParkingSpaceResponses,
@@ -220,6 +235,15 @@ import type {
   RemoveListingOwnerData,
   RemoveListingOwnerErrors,
   RemoveListingOwnerResponses,
+  RemoveSpaceBlockData,
+  RemoveSpaceBlockErrors,
+  RemoveSpaceBlockResponses,
+  RemoveSpaceCalendarFeedData,
+  RemoveSpaceCalendarFeedErrors,
+  RemoveSpaceCalendarFeedResponses,
+  RemoveSpaceCalendarImportData,
+  RemoveSpaceCalendarImportErrors,
+  RemoveSpaceCalendarImportResponses,
   ReorderListingPhotosData,
   ReorderListingPhotosErrors,
   ReorderListingPhotosResponses,
@@ -292,6 +316,9 @@ import type {
   SuspendAdminUserData,
   SuspendAdminUserErrors,
   SuspendAdminUserResponses,
+  SyncSpaceCalendarImportData,
+  SyncSpaceCalendarImportErrors,
+  SyncSpaceCalendarImportResponses,
   UnfavouriteListingData,
   UnfavouriteListingErrors,
   UnfavouriteListingResponses,
@@ -2233,3 +2260,176 @@ export const favouriteListing = <ThrowOnError extends boolean = false>(
     url: '/v1/favourites/{slug}',
     ...options,
   });
+
+export const getSpaceCalendarSync = <ThrowOnError extends boolean = false>(
+  options: Options<GetSpaceCalendarSyncData, ThrowOnError>,
+): RequestResult<GetSpaceCalendarSyncResponses, GetSpaceCalendarSyncErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetSpaceCalendarSyncResponses,
+    GetSpaceCalendarSyncErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync',
+    ...options,
+  });
+
+export const addSpaceBlock = <ThrowOnError extends boolean = false>(
+  options: Options<AddSpaceBlockData, ThrowOnError>,
+): RequestResult<AddSpaceBlockResponses, AddSpaceBlockErrors, ThrowOnError> =>
+  (options.client ?? client).post<AddSpaceBlockResponses, AddSpaceBlockErrors, ThrowOnError>({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/blocks',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+export const removeSpaceBlock = <ThrowOnError extends boolean = false>(
+  options: Options<RemoveSpaceBlockData, ThrowOnError>,
+): RequestResult<RemoveSpaceBlockResponses, RemoveSpaceBlockErrors, ThrowOnError> =>
+  (options.client ?? client).delete<
+    RemoveSpaceBlockResponses,
+    RemoveSpaceBlockErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/blocks/{blockId}',
+    ...options,
+  });
+
+export const removeSpaceCalendarFeed = <ThrowOnError extends boolean = false>(
+  options: Options<RemoveSpaceCalendarFeedData, ThrowOnError>,
+): RequestResult<RemoveSpaceCalendarFeedResponses, RemoveSpaceCalendarFeedErrors, ThrowOnError> =>
+  (options.client ?? client).delete<
+    RemoveSpaceCalendarFeedResponses,
+    RemoveSpaceCalendarFeedErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/feed',
+    ...options,
+  });
+
+export const createSpaceCalendarFeed = <ThrowOnError extends boolean = false>(
+  options: Options<CreateSpaceCalendarFeedData, ThrowOnError>,
+): RequestResult<CreateSpaceCalendarFeedResponses, CreateSpaceCalendarFeedErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    CreateSpaceCalendarFeedResponses,
+    CreateSpaceCalendarFeedErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/feed',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+export const addSpaceCalendarImport = <ThrowOnError extends boolean = false>(
+  options: Options<AddSpaceCalendarImportData, ThrowOnError>,
+): RequestResult<AddSpaceCalendarImportResponses, AddSpaceCalendarImportErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    AddSpaceCalendarImportResponses,
+    AddSpaceCalendarImportErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/imports',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+export const removeSpaceCalendarImport = <ThrowOnError extends boolean = false>(
+  options: Options<RemoveSpaceCalendarImportData, ThrowOnError>,
+): RequestResult<
+  RemoveSpaceCalendarImportResponses,
+  RemoveSpaceCalendarImportErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    RemoveSpaceCalendarImportResponses,
+    RemoveSpaceCalendarImportErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/imports/{importId}',
+    ...options,
+  });
+
+export const syncSpaceCalendarImport = <ThrowOnError extends boolean = false>(
+  options: Options<SyncSpaceCalendarImportData, ThrowOnError>,
+): RequestResult<SyncSpaceCalendarImportResponses, SyncSpaceCalendarImportErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    SyncSpaceCalendarImportResponses,
+    SyncSpaceCalendarImportErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/calendar-sync/spaces/{spaceId}/imports/{importId}/sync',
+    ...options,
+  });
+
+export const getSpaceCalendarFeed = <ThrowOnError extends boolean = false>(
+  options: Options<GetSpaceCalendarFeedData, ThrowOnError>,
+): RequestResult<GetSpaceCalendarFeedResponses, GetSpaceCalendarFeedErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetSpaceCalendarFeedResponses,
+    GetSpaceCalendarFeedErrors,
+    ThrowOnError
+  >({ url: '/v1/calendar/feeds/{file}', ...options });

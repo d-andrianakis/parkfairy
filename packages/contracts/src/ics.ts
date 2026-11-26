@@ -156,12 +156,31 @@ function eventLines(event: IcsEvent): string[] {
   return lines;
 }
 
+export interface IcsWriteOptions {
+  /**
+   * Called for an event that can't be written (a day that doesn't exist, a time past year 9999),
+   * which is then left out. Without it such an event throws `RangeError`: right for one booking's
+   * file, wrong for a feed, where one bad row would turn the whole calendar into an error (5A.7).
+   */
+  onInvalid?: (event: IcsEvent, error: RangeError) => void;
+}
+
 /** The whole calendar as `text/calendar`, CRLF line ends and a closing CRLF, as the RFC asks. */
-export function writeIcs({ prodId, name, events }: IcsCalendar): string {
+export function writeIcs(
+  { prodId, name, events }: IcsCalendar,
+  { onInvalid }: IcsWriteOptions = {},
+): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:${escapeIcsText(prodId)}`];
   lines.push('CALSCALE:GREGORIAN', 'METHOD:PUBLISH');
   if (name) lines.push(`X-WR-CALNAME:${escapeIcsText(name)}`);
-  for (const event of events) lines.push(...eventLines(event));
+  for (const event of events) {
+    try {
+      lines.push(...eventLines(event));
+    } catch (error) {
+      if (!onInvalid || !(error instanceof RangeError)) throw error;
+      onInvalid(event, error);
+    }
+  }
   lines.push('END:VCALENDAR');
   return lines.map(foldIcsLine).join(CRLF) + CRLF;
 }

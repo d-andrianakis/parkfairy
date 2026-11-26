@@ -2312,3 +2312,75 @@ the home page and the /owner landing. The rest is ours; change any that are wron
 - **Caches stack:** the web's `unstable_cache` (1 h, on disk in `.next/cache`, served stale while it refreshes) over the API's
   day. An area asked about locally before the smoke market exists can answer "too little" to the next run for a while; clear
   `.next/cache` if `pricing-help.smoke.ts` says so. A commission change reaches the estimate by the next day.
+
+Answered by the product owner on 2026-11-22, for 5A.7 (calendar sync):
+
+90. **A block is timed, on the half hours, on one space, and refused while a booking meets it** (a running hold counts,
+    the owner's gap counted), until the owner cancels it with the driver refunded (as closures, #27).
+91. **One feed per space** (and per person: each who runs the listing has their own address).
+92. **An imported calendar is tied to one space and fetched every 30 minutes**; its events block that space. A booking
+    already made here is never cancelled; the listing's owners are emailed of a clash.
+93. **Owners, co-owners and managers** may do all of it (#69 gave managers closures and cancels).
+
+Our readings for 5A.7 (2026-11-22), not asked; change any that are wrong:
+
+- **A block is not a booking** (`parking_space_blocks`, migration 0055): no money, no driver, so not in `bookings` or its
+  exclusion constraint. `takenSpaceIds` (search, the listing page, moves) unions blocks in; a hold, a confirmation, an
+  extension and a late payment ask `spaceBlocked` of their one space. A block and a booking can't be written over one
+  another because both are written under the listing's row lock (a hold `FOR SHARE`, a block or an import's save `FOR NO
+KEY UPDATE`). An owner's blocks never overlap (an exclusion constraint for `source = 'owner'`); imported ones may.
+- **What a feed holds**: the space's confirmed bookings, its owner blocks and the listing's whole-day closures, a month back
+  and 400 days ahead, 2000 events at most. No names, plates, references, notes or address; UIDs are hashes of our ids, not
+  the ids. **Imported blocks are left out**, or two sites importing each other would keep an event alive for ever. Part-day
+  closures are left out too (a feed shows when the space can't be had at all). A bad row is skipped (`writeIcs`'s
+  `onInvalid`), never a 500. Its language is the one it was made in; making a new address takes the page's.
+- **Feeds end with the person**: read only while they run the listing and aren't suspended, nothing from a space out of use,
+  and dropped (`dropCalendarFeeds`) when a co-owner or manager is removed or leaves, so an invitation back can't wake an old
+  address. Imports stay with the listing when the person who added them goes.
+- **An import keeps only times**: summaries and descriptions are never read (other sites put guests' names and phones
+  there). A repeating event counts once (no RRULE expansion; the page says so). A floating time or an unknown TZID (Outlook's
+  Windows names) is read on the listing's clock. A fetch that fails keeps the last good blocks (a site down for an hour
+  shouldn't free a space it booked) and waits twice as long each time, six hours at most.
+- **Fetched only for what can be booked**: listings in review, sent back or live, spaces in use, owners not suspended; 60
+  imports an account. Without these, one account's 50 drafts × 500 spaces × 3 could fill the one queue (security review).
+  A run claims 12 at a time, four fetching at once, and claims again while claims come back full and 40 s are left.
+- **The SSRF guard is the socket's own lookup** (`apps/worker/src/calendar/safe-fetch.ts`): every address a name resolves to
+  is checked and the connection goes to the one checked, so rebinding can't slip between a check and a connect. Then:
+  IPv4 deny-list, IPv6 global unicast only less a deny-list, redirects (three) checked as the first, port 443, 1 MiB,
+  15 s, identity encoding, no pooled sockets. The contract (`calendarUrlProblem`) refuses IP literals, local names (with or
+  without a trailing dot), credentials and other ports before anything is saved.
+- **An unchanged calendar writes nothing but its times**: the save compares what was fetched with the stored blocks first
+  and only takes the listing's lock and rewrites them when they differ (performance review: 500 rows and ~2 MB of WAL a
+  save otherwise).
+- **The import's address is stored encrypted** (asked of the product owner, 2026-11-22: encrypt it): `url_encrypted` is
+  `FieldCrypto` (AES-GCM) bound to the import's own id, and `url_hash` (an HMAC under the same key, its context versioned
+  and per space: `calendar-import-url:v1:<space>`) is what the one-per-space index compares. **A key of its own,
+  `CALENDAR_URL_KEY`, never `OWNER_DATA_KEY`**: the worker, which fetches and parses untrusted calendars, needs it, and a
+  bug there must not reach the tax numbers (security review). The API and the worker hold the same value; in the worker
+  only the calendar's jobs get it. Locally it is derived from the session secret with its own label (`calendar-urls:`),
+  which the worker allows only when `BETTER_AUTH_URL` is set to this machine. The helper moved to `@parkfairy/database`
+  for the worker. A row that won't decrypt is logged as an error and put off six hours; the owner's page says nothing.
+- **A paid hold an imported block lands on is refunded**, as a hold whose space someone else took (#3): a hold is not a
+  booking, so "an import never cancels a booking" holds.
+
+Gotchas found building 5A.7 (2026-11-22):
+
+- **One Node `BlockList` with an IPv6 rule for `::ffff:0:0/96` matches every IPv4 address** checked against it as `ipv4`:
+  the first version refused the whole public internet. Keep one list per family (the safe-fetch tests caught it).
+- **A Zod `.transform()` in an input contract breaks `api:generate`** ("Transforms cannot be represented in JSON Schema").
+  Validate the raw form in the schema and rewrite it in the service (`asHttpsCalendarUrl` for `webcal://`).
+- **The API's integration tests load `@parkfairy/database` from its build**: a change there (or a deliberate break to see
+  a test fail) needs `pnpm --filter @parkfairy/database build` first, or the tests run the old code.
+- **ICS text escapes commas** (`\,`), so a test of a calendar name with a comma compares with `String.raw`; and lines over 75
+  octets fold, so unfold (`replaceAll('\r\n ', '')`) before comparing.
+- **`requestAnimationFrame` focus loses to a slow render under the parallel test run**: move the focus with
+  `useFocusAfterRender` (an effect after the element exists), as the other owner forms do.
+- **A component whose message region sits inside a branch that unmounts loses what it said**: `AddImportForm` keeps one
+  wrapper for both its states so "Added" survives the refresh that hides the field at the limit.
+- **2026-11-26 · Old drafts in `parkfairy_test` turn into a batch of onboarding reminders once they are 3 days old**, and
+  `listing-managers.integration.test.ts` ("is sent the manager's invitation") claims only the 200 oldest pending emails,
+  so it fails after a few days without a fresh test database. Not a bug of the code: clear them
+  (`delete from email_outbox where status = 'pending' and kind = 'onboarding-reminder'` in `parkfairy_test`), or give
+  that test a claim that can't be crowded out.
+- **2026-11-26 · A gate run stopped part-way leaves test rows behind** (its `afterAll` never runs): a rerun may then
+  meet them. Let a run finish, or clear what it left, before trusting a failure that follows one.

@@ -5,7 +5,10 @@
  */
 const PERSONAL_PARAMS = /([?&](?:latitude|longitude|q|session|id)=)[^&]*/gi;
 
-/** Request URL for logs, without where the visitor is or what address they typed. */
+/** A calendar feed's address is its own credential (5A.7): the secret never reaches a log. */
+const FEED_SECRET = /(\/calendar\/feeds\/)[^/?#]+/gi;
+
+/** Request URL for logs, without where the visitor is, what address they typed, or a feed's secret. */
 export function redactUrl(url: string): string {
-  return url.replace(PERSONAL_PARAMS, '$1[redacted]');
+  return url.replace(PERSONAL_PARAMS, '$1[redacted]').replace(FEED_SECRET, '$1[redacted]');
 }

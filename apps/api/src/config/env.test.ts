@@ -8,6 +8,7 @@ const base = {
   BETTER_AUTH_URL: 'https://app.example.gr',
   S3_BUCKET: 'parkfairy-uploads',
   OWNER_DATA_KEY: Buffer.alloc(32, 7).toString('base64'),
+  CALENDAR_URL_KEY: Buffer.alloc(32, 9).toString('base64'),
 };
 
 describe('loadEnv', () => {
@@ -141,6 +142,15 @@ describe('loadEnv', () => {
     expect(loadEnv({ ...noKey, BETTER_AUTH_URL: 'http://127.0.0.1:3000' }).OWNER_DATA_KEY).toBe(
       undefined,
     );
+  });
+
+  it('needs a key of its own for calendar addresses anywhere but this machine (5A.7)', () => {
+    const { CALENDAR_URL_KEY: _key, ...noKey } = base;
+    expect(() => loadEnv(noKey)).toThrow(/CALENDAR_URL_KEY/);
+    expect(() => loadEnv({ ...base, CALENDAR_URL_KEY: 'c2hvcnQ=' })).toThrow(/32 bytes/);
+    expect(
+      loadEnv({ ...noKey, BETTER_AUTH_URL: 'http://127.0.0.1:3000' }).CALENDAR_URL_KEY,
+    ).toBeUndefined();
   });
 
   it('rejects a short auth secret', () => {

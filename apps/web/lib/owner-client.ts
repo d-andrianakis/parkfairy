@@ -11,6 +11,16 @@ const KNOWN_CODES = [
   'ALREADY_INVITED',
   'ALREADY_MANAGER',
   'ALREADY_OWNER',
+  'BLOCK_IN_PAST',
+  'BLOCK_LIMIT',
+  'BLOCK_NOT_FOUND',
+  'BLOCK_OVERLAP',
+  'IMPORT_ACCOUNT_LIMIT',
+  'IMPORT_EXISTS',
+  'IMPORT_LIMIT',
+  'IMPORT_NOT_FOUND',
+  'SPACE_NOT_FOUND',
+  'SYNC_TOO_SOON',
   'BOOKING_NOT_ENDED',
   'BOOKING_NOT_FOUND',
   'BOOKING_STARTED',
@@ -66,7 +76,11 @@ export function useOwnerError() {
     if (failure.code === 'VALIDATION_FAILED' && isValidationMessage(first)) {
       return validation(first) ?? t('generic');
     }
-    if (failure.code === 'LISTING_BOOKED' || failure.code === 'SPACES_BOOKED') {
+    if (
+      failure.code === 'LISTING_BOOKED' ||
+      failure.code === 'SPACES_BOOKED' ||
+      failure.code === 'SPACE_BOOKED'
+    ) {
       return t(failure.code, { count: failure.bookings ?? 1 });
     }
     if (failure.code === 'TOO_MANY_INVITES') {

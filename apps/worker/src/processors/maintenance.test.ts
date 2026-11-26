@@ -1,6 +1,7 @@
 import {
   type Database,
   deleteEndedHoursExceptions,
+  deleteEndedSpaceBlocks,
   deleteStaleHolds,
   deleteUnconfirmedAccounts,
   expireLapsedHolds,
@@ -21,6 +22,7 @@ import {
 
 vi.mock('@parkfairy/database', () => ({
   deleteEndedHoursExceptions: vi.fn(),
+  deleteEndedSpaceBlocks: vi.fn(),
   deleteUnconfirmedAccounts: vi.fn(),
   expireLapsedHolds: vi.fn(),
   deleteStaleHolds: vi.fn(),
@@ -110,6 +112,24 @@ describe('maintenance processor', () => {
         }),
       ).resolves.toEqual({ deleted: 4 });
       expect(remove).toHaveBeenCalledWith(db, new Date('2026-12-26T09:00:00Z'));
+    });
+  });
+
+  describe('deleting ended space blocks (5A.7)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('runs every six hours and removes blocks that ended a day ago or more', async () => {
+      expect(maintenanceProcessor.schedules).toContainEqual({
+        id: 'delete-ended-space-blocks',
+        everyMs: 6 * 60 * 60 * 1000,
+      });
+      vi.useFakeTimers({ now: new Date('2026-12-26T09:00:00Z'), toFake: ['Date'] });
+      vi.mocked(deleteEndedSpaceBlocks).mockResolvedValue(3);
+      const db = {} as Database;
+      await expect(
+        maintenanceProcessor.process(jobNamed('delete-ended-space-blocks'), { db, logger, email }),
+      ).resolves.toEqual({ deleted: 3 });
+      expect(deleteEndedSpaceBlocks).toHaveBeenCalledWith(db, new Date('2026-12-25T09:00:00Z'));
     });
   });
 

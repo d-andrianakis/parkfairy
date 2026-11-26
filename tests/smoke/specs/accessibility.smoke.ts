@@ -241,6 +241,42 @@ test.describe('signed in', () => {
     }
   });
 
+  // A draft with two spaces, of the shared account's own: the picker and every form, anywhere.
+  test('space calendars have no WCAG 2.2 AA violations, by keyboard, both languages, dark', async ({
+    page,
+  }) => {
+    const headers = { origin: WEB_URL };
+    const created = await page.request.post('/api/v1/owner/listings', { headers });
+    expect(created.status()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    try {
+      const spaces = await page.request.put(`/api/v1/owner/listings/${id}/spaces`, {
+        headers,
+        data: {
+          spaces: ['K1', 'K2'].map((label) => ({ label, features: [], hourlyRateMinor: null })),
+        },
+      });
+      expect(spaces.status()).toBe(200);
+      for (const locale of locales) {
+        await page.goto(`/${locale}/owner/listings/${id}/calendar-sync`);
+        await expect(page.getByRole('heading', { level: 2 })).toBeVisible();
+        await expectAccessible(page);
+      }
+      // An address we never fetch, sent from the keyboard: the error state, in dark mode.
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.goto(`/en/owner/listings/${id}/calendar-sync`);
+      const field = page.getByLabel('The other site’s calendar address');
+      await field.fill('http://192.168.1.1/a.ics');
+      await page.getByRole('button', { name: 'Bring it in' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+      await expectAccessible(page);
+    } finally {
+      await page.request.delete(`/api/v1/owner/listings/${id}`, { headers });
+    }
+  });
+
   test('/en/owner/profile has no WCAG 2.2 AA violations in dark mode', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/en/owner/profile');

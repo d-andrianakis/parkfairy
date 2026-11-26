@@ -15,13 +15,13 @@ import {
   CardHeader,
   CardTitle,
 } from '@parkfairy/ui/components/card';
-import { CalendarCheck, CalendarX, CircleAlert, ImageOff, Users } from 'lucide-react';
+import { CalendarCheck, CalendarSync, CalendarX, CircleAlert, ImageOff, Users } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { placeTag, PlaceWords } from '@/components/parking/place-words';
 import { Link } from '@/i18n/navigation';
 import { listingStepHref } from '@/lib/owner';
-import { closuresHref, ownerBookingsHref, ownersHref } from '@/lib/owner-href';
+import { calendarSyncHref, closuresHref, ownerBookingsHref, ownersHref } from '@/lib/owner-href';
 import { WRAPPING_BUTTON } from '@/lib/wrapping-button';
 
 import { DeleteDraftButton } from './listing-actions';
@@ -204,6 +204,15 @@ export function ListingMilestones({
                     // The owner's name for it, read in the language they wrote it in.
                     listing: placeTag(name, nameLang),
                   })}
+                </span>
+              </Link>
+            </Button>
+            {/* Whatever the status, as closures (5A.7): blocks, feeds and other calendars. */}
+            <Button asChild variant="outline" size="sm" className={WRAPPING_BUTTON}>
+              <Link href={calendarSyncHref(listing.id)}>
+                <CalendarSync aria-hidden />
+                <span>
+                  {t.rich('dashboard.calendarSync', { name, listing: placeTag(name, nameLang) })}
                 </span>
               </Link>
             </Button>
