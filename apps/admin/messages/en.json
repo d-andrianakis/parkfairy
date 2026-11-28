@@ -48,7 +48,8 @@
     "codeInvalid": "Enter the 6-digit code",
     "backupCodeRequired": "Enter one of your backup codes",
     "textTooLong": "This is too long",
-    "invalid": "Check this field"
+    "invalid": "Check this field",
+    "declineReasonRequired": "Choose a reason to decline"
   },
   "Forms": {
     "invalidSummary": "{count, plural, one {# field needs your attention} other {# fields need your attention}}"
@@ -255,7 +256,8 @@
         "refundMinor": "Refund",
         "amountMinor": "Amount",
         "attempt": "Attempt",
-        "decision": "Who bears the loss"
+        "decision": "Who bears the loss",
+        "requestsDeclined": "Requests declined"
       },
       "caption": "Audit log",
       "empty": "Nothing has been recorded yet.",
@@ -337,7 +339,9 @@
         "confirmed": "Confirmed",
         "cancelled": "Cancelled",
         "expired": "Expired",
-        "released": "Released"
+        "released": "Released",
+        "requested": "Waiting for the owner’s answer",
+        "declined": "Request not accepted"
       },
       "paymentStatuses": {
         "pending": "Waiting for payment",
@@ -345,7 +349,8 @@
         "succeeded": "Paid",
         "refunding": "Being refunded",
         "refunded": "Refunded",
-        "canceled": "Never paid"
+        "canceled": "Never paid",
+        "authorized": "Held on the card, not taken"
       },
       "refundStatuses": {
         "owed": "Owed, not sent yet",

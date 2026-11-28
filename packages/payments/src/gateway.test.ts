@@ -54,12 +54,14 @@ function fakeClient() {
           amount: 400,
           currency: 'eur',
           amount_received: 0,
+          amount_capturable: 0,
           latest_charge: null,
           metadata: { bookingId: 'b1' },
         }),
       ),
       retrieve: vi.fn(),
       cancel: vi.fn(),
+      capture: vi.fn(),
     },
     refunds: {
       create: vi.fn(() => Promise.resolve({ id: 're_1' })),
@@ -190,6 +192,7 @@ describe('stripeGateway', () => {
       status: 'pending',
       amountMinor: 400,
       receivedMinor: 0,
+      capturableMinor: 0,
       refundedMinor: 0,
       chargeId: null,
       currency: 'EUR',
@@ -199,11 +202,85 @@ describe('stripeGateway', () => {
       expect.objectContaining({
         amount: 400,
         currency: 'eur',
+        capture_method: 'automatic',
         allowed_payment_method_types: ['card'],
         metadata: { bookingId: 'b1', reference: 'K7M4-Q2ZD' },
         transfer_group: 'booking_b1',
       }),
       { idempotencyKey: 'booking-payment-b1' },
+    );
+  });
+
+  it('authorises a request’s card without taking the money (5A.8)', async () => {
+    const client = fakeClient();
+    await gatewayWith(client).createPayment({
+      bookingId: 'b1',
+      reference: 'K7M4-Q2ZD',
+      amountMinor: 400,
+      currency: 'EUR',
+      capture: 'manual',
+    });
+    expect(client.paymentIntents.create).toHaveBeenCalledWith(
+      expect.objectContaining({ capture_method: 'manual', transfer_group: 'booking_b1' }),
+      { idempotencyKey: 'booking-payment-b1' },
+    );
+    expect(paymentStatusOf('requires_capture')).toBe('authorized');
+  });
+
+  it('takes a request’s money once, with its charge, when the owners accept', async () => {
+    const client = fakeClient();
+    client.paymentIntents.capture.mockResolvedValueOnce({
+      id: 'pi_1',
+      client_secret: 'pi_1_secret_2',
+      status: 'succeeded',
+      amount: 400,
+      amount_received: 400,
+      amount_capturable: 0,
+      currency: 'eur',
+      latest_charge: { id: 'ch_1', amount_refunded: 0 },
+      metadata: { bookingId: 'b1' },
+    });
+    await expect(gatewayWith(client).capturePayment('pi_1', 'b1')).resolves.toMatchObject({
+      status: 'succeeded',
+      receivedMinor: 400,
+      capturableMinor: 0,
+      chargeId: 'ch_1',
+    });
+    expect(client.paymentIntents.capture).toHaveBeenCalledWith(
+      'pi_1',
+      { expand: ['latest_charge'] },
+      { idempotencyKey: 'booking-capture-b1' },
+    );
+  });
+
+  it('reads a request called off or lapsed meanwhile as it is, rather than failing', async () => {
+    const client = fakeClient();
+    client.paymentIntents.capture.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: 'invalid_request_error',
+        code: 'payment_intent_unexpected_state',
+        message: 'This PaymentIntent could not be captured because it has a status of canceled.',
+      }),
+    );
+    client.paymentIntents.retrieve.mockResolvedValueOnce({
+      id: 'pi_1',
+      client_secret: 'pi_1_secret_2',
+      status: 'canceled',
+      amount: 400,
+      amount_received: 0,
+      amount_capturable: 0,
+      currency: 'eur',
+      latest_charge: null,
+      metadata: { bookingId: 'b1' },
+    });
+    await expect(gatewayWith(client).capturePayment('pi_1', 'b1')).resolves.toMatchObject({
+      status: 'canceled',
+    });
+    client.paymentIntents.capture.mockRejectedValueOnce(
+      new Stripe.errors.StripeConnectionError({ type: 'api_error', message: 'down' }),
+    );
+    await expect(gatewayWith(client).capturePayment('pi_1', 'b1')).rejects.toThrow(
+      PaymentProviderError,
     );
   });
 

@@ -107,6 +107,8 @@ export const loadSearchResults = cache(
     vehicleHeightCm?: number,
     vehicleLengthCm?: number,
     vehicleWidthCm?: number,
+    /** Only listings that book at once (5A.8). */
+    instant = false,
   ): Promise<ParkingSearchResponse | null> => {
     try {
       const listOf = <T>(joined: string) =>
@@ -124,6 +126,7 @@ export const loadSearchResults = cache(
           vehicleHeightCm,
           vehicleLengthCm,
           vehicleWidthCm,
+          ...(instant ? { instant: 'true' as const } : {}),
         },
         headers: await forwardedFor(),
         signal: AbortSignal.timeout(TIMEOUT_MS),

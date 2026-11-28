@@ -99,9 +99,9 @@ describe('statusesOf (the guard above)', () => {
 
   it('reads the forms the migrations use', () => {
     const constraint = `ALTER TABLE "bookings" ADD CONSTRAINT "x_no_overlap"
-      EXCLUDE USING gist ("space_id" WITH =) WHERE ("status" in ('held', 'confirmed'));`;
-    const generated = `CREATE INDEX "x_idx" ON "bookings" USING btree ("a") WHERE "bookings"."status" in ('held', 'confirmed');--> statement-breakpoint`;
-    const compound = `CREATE UNIQUE INDEX "x_uq" ON "bookings" ("a") WHERE "bookings"."a" is not null and "bookings"."status" in ('held', 'confirmed');`;
+      EXCLUDE USING gist ("space_id" WITH =) WHERE ("status" in ('held', 'requested', 'confirmed'));`;
+    const generated = `CREATE INDEX "x_idx" ON "bookings" USING btree ("a") WHERE "bookings"."status" in ('held', 'requested', 'confirmed');--> statement-breakpoint`;
+    const compound = `CREATE UNIQUE INDEX "x_uq" ON "bookings" ("a") WHERE "bookings"."a" is not null and "bookings"."status" in ('held', 'requested', 'confirmed');`;
     expect(statusesOf(constraint, 'x_no_overlap')).toEqual(expected);
     expect(statusesOf(generated, 'x_idx')).toEqual(expected);
     expect(statusesOf(compound, 'x_uq')).toEqual(expected);
@@ -109,8 +109,13 @@ describe('statusesOf (the guard above)', () => {
 
   it('shows drift: a status added to a predicate but not to BLOCKING_STATUSES differs', () => {
     const drifted = `ALTER TABLE "bookings" ADD CONSTRAINT "x_no_overlap"
-      EXCLUDE USING gist ("space_id" WITH =) WHERE ("status" in ('held', 'confirmed', 'requested'));`;
-    expect(statusesOf(drifted, 'x_no_overlap')).toEqual(['confirmed', 'held', 'requested']);
+      EXCLUDE USING gist ("space_id" WITH =) WHERE ("status" in ('held', 'requested', 'confirmed', 'scheduled'));`;
+    expect(statusesOf(drifted, 'x_no_overlap')).toEqual([
+      'confirmed',
+      'held',
+      'requested',
+      'scheduled',
+    ]);
     expect(statusesOf(drifted, 'x_no_overlap')).not.toEqual(expected);
   });
 
@@ -122,7 +127,7 @@ describe('statusesOf (the guard above)', () => {
   it('reads only the last statement that mentions the name', () => {
     const sql = `ALTER TABLE "bookings" ADD CONSTRAINT "x" EXCLUDE USING gist ("a" WITH =) WHERE ("status" in ('held'));--> statement-breakpoint
 ALTER TABLE "bookings" DROP CONSTRAINT "x";--> statement-breakpoint
-ALTER TABLE "bookings" ADD CONSTRAINT "x" EXCLUDE USING gist ("a" WITH =) WHERE ("status" in ('held', 'confirmed'));`;
+ALTER TABLE "bookings" ADD CONSTRAINT "x" EXCLUDE USING gist ("a" WITH =) WHERE ("status" in ('held', 'requested', 'confirmed'));`;
     expect(statusesOf(sql, 'x')).toEqual(expected);
   });
 });

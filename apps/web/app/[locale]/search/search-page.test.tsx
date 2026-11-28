@@ -46,6 +46,7 @@ const result = (
   overrides: Partial<ParkingSearchResult> = {},
 ): ParkingSearchResult => ({
   slug,
+  bookingMode: 'instant',
   name: `Γκαράζ ${slug}`,
   address: 'Ερμού 10, Αθήνα',
   area: 'syntagma',
@@ -87,6 +88,15 @@ beforeEach(() => {
 });
 
 describe('filters (5A.1)', () => {
+  it('leaves out request listings when asked, and shows the box ticked (5A.8)', async () => {
+    await show({ area: 'syntagma', ...stay, instant: 'true' });
+    expect(vi.mocked(loadSearchResults).mock.calls.at(-1)?.at(-1)).toBe(true);
+    expect(screen.getByRole('checkbox', { name: 'Instant booking only' })).toBeChecked();
+    // Anything else in the address is the filter off, not an error.
+    await show({ area: 'syntagma', ...stay, instant: 'yes' });
+    expect(vi.mocked(loadSearchResults).mock.calls.at(-1)?.at(-1)).toBe(false);
+  });
+
   it('asks the API for each filter in its own place', async () => {
     await show({
       area: 'syntagma',
@@ -107,6 +117,7 @@ describe('filters (5A.1)', () => {
       190,
       undefined,
       210,
+      false,
     );
     // And the form shows them back.
     expect(screen.getByRole('checkbox', { name: 'Covered' })).toBeChecked();
@@ -234,12 +245,13 @@ describe('a place typed or picked (decision #40)', () => {
       23.7348,
       expect.any(String),
       expect.any(String),
-      // No filters: no features, no security, no vehicle size.
+      // No filters: no features, no security, no vehicle size, request listings included.
       '',
       '',
       undefined,
       undefined,
       undefined,
+      false,
     );
   });
 

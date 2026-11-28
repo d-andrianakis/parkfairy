@@ -2384,3 +2384,59 @@ Gotchas found building 5A.7 (2026-11-22):
   that test a claim that can't be crowded out.
 - **2026-11-26 · A gate run stopped part-way leaves test rows behind** (its `afterAll` never runs): a rerun may then
   meet them. Let a run finish, or clear what it left, before trusting a failure that follows one.
+
+Answered by the product owner on 2026-11-26, for 5A.8 (request-to-book):
+
+94. **Request-to-book is a listing setting of its own**, which owners and co-owners (not managers) switch at any
+    status, live included, with no staff review (as closures, #24). It applies to bookings held after the switch; open
+    requests still need an answer.
+95. **Owners, co-owners and managers answer requests** (#69: they run the bookings). All of them hear of a request;
+    the first answer counts.
+96. **A decline carries one reason from a set list** (the space isn't available, the vehicle won't fit, other), and
+    the driver sees it. No free text.
+97. **Search labels request listings and has an "instant booking only" filter**; the listing page says the owner
+    answers within 24 hours.
+
+Our readings for 5A.8 (2026-11-26), not asked; change any that are wrong:
+
+- **A request is a hold paid by a card authorisation**, not a new kind of row: `is_request` is copied from the listing
+  at the hold (a later switch never changes how a booking under way settles), the PaymentIntent is `capture_method:
+manual`, and `requires_capture` (our `authorized`) makes it `requested`, with `hold_expires_at` the owners' deadline
+  (`least(now() + 24 h, starts_at)`, on the database's clock). So `requested` is in `BLOCKING_STATUSES` and
+  `LAPSING_STATUSES`: availability frees the space at the deadline with no new predicate anywhere.
+- **Accepting is a capture confirmed by `confirmPaid`**, as any payment confirms a booking: the checks run under the
+  locks first (so a closed listing or a blocked space is refused before any money moves), Stripe is asked outside them,
+  and money that arrives for a request that can't stand any more is refunded in full, as a late payment is (#3). The
+  answer is 204 only when the booking stands, read after settling.
+- **The claim**: between the checks and the capture the request is marked as being accepted (`answered_at` and who, still
+  `requested`) for `REQUEST_ACCEPT_CLAIM_MINUTES` (2). A decline, a withdrawal and the lapse sweep refuse or skip it, so
+  the first answer (#95) isn't turned into a capture and a refund by a later one. A capture that fails gives the claim
+  back. Support's takedown ignores it (its refund is the price of that race). Found by the test and security reviews.
+- **Nothing moves money on a decline, a lapse or a withdrawal**: the authorisation is called off at once where a person
+  waits (`releaseAuthorization`), else by the payments sweep, which takes authorisations at once (no late payment to
+  wait for, unlike a pending one's hour). The plate goes with it (it was only for a booking).
+- **A withdrawal names itself** (`{ withdraw: true }` on the cancel route) and is `REQUEST_NOT_OPEN` once the booking is
+  anything but a request: a page left open while the owner accepted would otherwise cancel the booking under its policy,
+  perhaps for nothing back (security review).
+- **Limits**: 30 minutes' lead at the hold, 15 at the payment and the authorisation (a hold kept up to ten times would
+  otherwise reach the owners with minutes left); three open requests per driver, counted under a per-driver advisory lock
+  (`pg_advisory_xact_lock`), since authorisations of several old holds can land at once under different listings' locks.
+- **The decline reasons are a set list** with two the system gives (`no_answer`, `listing_unavailable`) that the owner
+  can't pick; the driver sees the reason on the page and in the email, and a takedown's email doesn't say the owner did it.
+- **Extensions (5A.5) of a request listing's stay are instant** (the stay was accepted): `bookings_request_check` makes
+  an extension never a request. Monthly bookings (#87) will approve the first period only.
+- **Managers hear of requests too** (#95), capped per listing per driver (they have no listings of their own to count
+  across); owners' caps count a request from its hold.
+
+Gotchas found building 5A.8 (2026-11-26):
+
+- **Python's `open()` on Windows reads cp1252 and writes CRLF** by default: an edit script mangled `’` into U+FFFD and
+  turned three files to CRLF. Open with `encoding='utf-8', newline=''`.
+- **A lapsed request not swept yet still meets the exclusion constraint**, though availability says the space is free
+  (as a lapsed hold does): `clearForHold` lapses the space's requests (`lapseUnansweredRequests` with its `spaceId`, on
+  the database's clock) before inserting, as it expires lapsed holds.
+- **Adding a status that takes a space means rebuilding the exclusion constraint** (no concurrent build exists for one),
+  the GiST probe and the gap triggers, all under the table's lock: ~22 s for the constraint alone at a million narrow rows
+  (performance review). Modelling the next one (a monthly renewal) as a sub-state of an existing status would avoid it.
+- **`admin-moderation.integration.test.ts` can time out at 5 s under the full parallel `pnpm test`** (web and API at
+  once on this machine); alone it passes. Not caused by this slice.

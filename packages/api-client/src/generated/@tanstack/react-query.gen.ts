@@ -12,6 +12,7 @@ import { client } from '../client.gen';
 import {
   acceptListingHandover,
   acceptListingInvite,
+  acceptRequest,
   addSpaceBlock,
   addSpaceCalendarImport,
   approveAdminListing,
@@ -25,6 +26,7 @@ import {
   createOwnerListing,
   createSpaceCalendarFeed,
   decideAdminDispute,
+  declineRequest,
   deleteListingPhoto,
   deleteListingProof,
   deleteOwnerListing,
@@ -52,6 +54,7 @@ import {
   getListingOwners,
   getListingPhoto,
   getListingPriceSuggestion,
+  getListingRequests,
   getLiveness,
   getManagedListings,
   getMe,
@@ -99,6 +102,7 @@ import {
   resolveAdminOverstay,
   retrievePlace,
   retryAdminBookingRefund,
+  saveListingBookingMode,
   saveListingHours,
   saveListingHoursExceptions,
   saveListingLocation,
@@ -132,6 +136,9 @@ import type {
   AcceptListingInviteData,
   AcceptListingInviteError,
   AcceptListingInviteResponse,
+  AcceptRequestData,
+  AcceptRequestError,
+  AcceptRequestResponse,
   AddSpaceBlockData,
   AddSpaceBlockError,
   AddSpaceBlockResponse,
@@ -171,6 +178,9 @@ import type {
   DecideAdminDisputeData,
   DecideAdminDisputeError,
   DecideAdminDisputeResponse,
+  DeclineRequestData,
+  DeclineRequestError,
+  DeclineRequestResponse,
   DeleteListingPhotoData,
   DeleteListingPhotoError,
   DeleteListingPhotoResponse,
@@ -251,6 +261,9 @@ import type {
   GetListingPriceSuggestionData,
   GetListingPriceSuggestionError,
   GetListingPriceSuggestionResponse,
+  GetListingRequestsData,
+  GetListingRequestsError,
+  GetListingRequestsResponse,
   GetLivenessData,
   GetLivenessResponse,
   GetManagedListingsData,
@@ -388,6 +401,9 @@ import type {
   RetryAdminBookingRefundData,
   RetryAdminBookingRefundError,
   RetryAdminBookingRefundResponse,
+  SaveListingBookingModeData,
+  SaveListingBookingModeError,
+  SaveListingBookingModeResponse,
   SaveListingHoursData,
   SaveListingHoursError,
   SaveListingHoursExceptionsData,
@@ -1176,6 +1192,30 @@ export const copyListingHoursExceptionsMutation = (
   > = {
     mutationFn: async (fnOptions) => {
       const { data } = await copyListingHoursExceptions({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const saveListingBookingModeMutation = (
+  options?: Partial<Options<SaveListingBookingModeData>>,
+): UseMutationOptions<
+  SaveListingBookingModeResponse,
+  SaveListingBookingModeError,
+  Options<SaveListingBookingModeData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    SaveListingBookingModeResponse,
+    SaveListingBookingModeError,
+    Options<SaveListingBookingModeData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await saveListingBookingMode({
         ...options,
         ...fnOptions,
         throwOnError: true,
@@ -2805,6 +2845,68 @@ export const cancelListingBookingMutation = (
   > = {
     mutationFn: async (fnOptions) => {
       const { data } = await cancelListingBooking({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const getListingRequestsQueryKey = (options: Options<GetListingRequestsData>) =>
+  createQueryKey('getListingRequests', options);
+
+export const getListingRequestsOptions = (options: Options<GetListingRequestsData>) =>
+  queryOptions<
+    GetListingRequestsResponse,
+    GetListingRequestsError,
+    GetListingRequestsResponse,
+    ReturnType<typeof getListingRequestsQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getListingRequests({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      });
+      return data;
+    },
+    queryKey: getListingRequestsQueryKey(options),
+  });
+
+export const acceptRequestMutation = (
+  options?: Partial<Options<AcceptRequestData>>,
+): UseMutationOptions<AcceptRequestResponse, AcceptRequestError, Options<AcceptRequestData>> => {
+  const mutationOptions: UseMutationOptions<
+    AcceptRequestResponse,
+    AcceptRequestError,
+    Options<AcceptRequestData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await acceptRequest({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      });
+      return data;
+    },
+  };
+  return mutationOptions;
+};
+
+export const declineRequestMutation = (
+  options?: Partial<Options<DeclineRequestData>>,
+): UseMutationOptions<DeclineRequestResponse, DeclineRequestError, Options<DeclineRequestData>> => {
+  const mutationOptions: UseMutationOptions<
+    DeclineRequestResponse,
+    DeclineRequestError,
+    Options<DeclineRequestData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await declineRequest({
         ...options,
         ...fnOptions,
         throwOnError: true,

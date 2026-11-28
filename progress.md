@@ -2097,7 +2097,69 @@ IMPORT_LIMIT, IMPORT_ACCOUNT_LIMIT, IMPORT_EXISTS, SYNC_TOO_SOON}`, `Owner.dashb
         (a per-listing "blocks until" would skip it); a block the spring-forward gap folds to nothing answers
         `BLOCK_IN_PAST`, which is not why; a feed `ETag`; 0055 on a big `email_outbox` (`NOT VALID`); a paid hold an imported
         block lands on is refused and refunded (a hold is not a booking, so "import never cancels" holds)
-- [ ] **5A.8 Request-to-book (L, money):** manual capture, `requested` / `declined`, 24 h window
+- [~] **5A.8 Request-to-book (L, money, 2026-11-26):** a listing set to take requests (`booking_mode`, switched by
+  owners and co-owners at any status, unreviewed, #94) books on its owners' answer. The driver's card is authorised
+  (manual capture) and the booking is `requested`, holding the space, until an owner, co-owner or manager accepts (the
+  money captured, the booking confirmed) or declines with a set reason (#95, #96), at most a day and never past the
+  start; nobody answering is a decline (`no_answer`) and moves no money. Three open requests per driver, none for a stay
+  under 30 minutes off (15 at the payment). Withdrawing is the driver's. Search labels request listings and can leave
+  them out (#97); support taking a listing down declines its requests. `PUT /owner/listings/:id/booking-mode`,
+  `GET /owner/listings/:id/requests`, `POST …/requests/:bookingId/accept|decline`; migration 0056 (columns, checks,
+  indexes, and the exclusion constraint, the GiST probe and the gap triggers rebuilt with `requested`). Decisions #94–#97
+  - [x] **Implemented** behind the API's authorization rules (owners, co-owners and managers answer, re-checked after the
+        listing's lock; only owners and co-owners switch the mode; another listing's request, or a booking that isn't one,
+        is the same 404; a withdrawal names itself and is refused once accepted)
+  - [x] **Unit tests:** contracts (`requests.test.ts`), the gateway (manual capture, the capture and its races,
+        `requires_capture`), the migrations guard (its fixtures with `requested`), the worker's lapse schedule, the emails
+        (four kinds, the takedown's own wording, reasons, the deadline in Greek time across the spring clock change), web
+        (the owner's requests and mode, the driver's request states, withdraw, the request button and card hold, the
+        listing note, the card's label, the search filter, the error codes); integration (`requests.integration.test.ts`,
+        34: the mode and who may switch it, search and the filter, asking, the deadline, the lead at the hold and the
+        payment, the limit, withdrawing, an authorisation for a hold let go or short of the total, accepting (one capture
+        when two answer at once, the webhook first), declining, the card let go later by the sweep, closed meanwhile,
+        withdrawn at Stripe, strangers, the lapse at the deadline and on the next hold, the claim against a withdrawal, a
+        decline and the sweep, a failed capture giving it back, support's takedown mid-capture refunded in full and never
+        "accepted", a repeated webhook, the database's checks, the stand-in of a local run)
+  - [x] **Smoke test:** `request-to-book.smoke.ts` (switching a live listing, the listing note, search's label and filter,
+        sending, Greek at 320 px with the decline form open, a stranger's 404s, accepting, declining with a reason, the
+        driver reading each, withdrawing), the cross-site writes in `security.smoke.ts`, the owner's page in
+        `performance.smoke.ts`. The Stripe path (authorise, capture) is the integration tests' only: smoke runs the
+        stand-in (#33)
+  - [x] **Security** review: one Medium fixed (a stale Withdraw cancelling a booking accepted meanwhile, under its
+        policy: a withdrawal now says it is one). Lows fixed: the lead re-checked at the payment and the authorisation, the
+        limit counted under a per-driver advisory lock, the claim during a capture, the deadline extension capped at the
+        start. Open: declined requests are kept for good (Phase 6 retention), card testing by authorise-and-void is held
+        only by the payment route's limit, the managers' email cap is per listing
+  - [x] **Performance** review: fixed the owner page's ~39 KiB of zod (`@parkfairy/contracts/request-rules`, zod-free),
+        its waterfall and its full listing read (the mode comes with the requests), `PaymentPending` polling a request for
+        six minutes after 3-D Secure, the hold path's lapse on the database's clock; the page is in the JS budget. Open:
+        0056 rebuilds the exclusion constraint and the GiST index under the table's lock, ~35–60 s at a million bookings
+        (split it before production: `NOT VALID`, `CONCURRENTLY`, the swap alone at low traffic)
+  - [x] **Accessibility** review: fixed the status region hidden while empty, the decline hint kept beside its error, the
+        references in Decline and Keep, the mode's legend. Left: manual passes (below)
+  - [x] **i18n** review: fixed the deadline's zone (page and email), the takedown email blaming the owner, the limits from
+        their constants (plurals), the busy label of the card hold, «επομένως», the statuses' gender, one Greek term
+        («Κράτηση με αίτημα»), one wording for the missing reason
+  - [x] **Test review:** the gaps listed fixed (the refund path and the "accepted" it hid, concurrent answers, the claim,
+        a repeated and a short authorisation, the lead at the payment, the lapse on the next hold asserted, DST, the
+        payment step, the listing note). Left: the suspension through the admin endpoint (the service is tested
+        directly), the owners' daily email cap with requests
+  - [x] **Contracts & docs:** OpenAPI and client regenerated, migration 0056 reviewed, the webhook's new event in
+        `.env.example`, memory.md
+  - [x] **The gate** (2026-11-28): `format:check`, `lint`, `typecheck`, `build`, `db:migrate` twice, `db:generate` (no
+        changes), `api:generate` (stable), `pnpm test` (all green: API 1348 run alone after the parallel run timed out once
+        in `admin-moderation`, see memory.md) and `test:smoke` (336 passed, 4 skipped, the request spec rerun after its
+        copy changed)
+  - [ ] Manual NVDA and VoiceOver: "Saved" after switching the mode, the missing reason read on the select, the answered
+        notice after accept and decline, references read in Greek, the decline select at 320 px and 200 %
+  - [ ] Native speaker: `Booking.request*`, `requestedLead`, `declinedLead`, `notCharged`, `withdraw*`, `status`/`title`
+        of `requested`, `declined`, `withdrawn`, `BookingErrors.REQUEST_*`, `Listing.request*`, `Owner.requests.*`,
+        `Owner.bookingMode.*`, `Owner.errors.{REQUEST_NOT_OPEN, LISTING_CLOSED, SPACE_TAKEN}`, the four request emails.
+        Questions: «Κράτηση με αίτημα» or «Αίτημα κράτησης»; «Μη αποδεκτό αίτημα» for a declined one; «κίνηση της κάρτας»
+        or «αντίγραφο κίνησης»
+  - [ ] **Open:** 0056 on a big table (above); the request-sent email says the card is held on the stand-in of a local run
+        too (nothing is); "Book this space" stays the listing's button on a request listing (the next page says it is a
+        request)
 - [ ] **5A.9 Ratings and reviews, both directions (L):** mutual reveal (#89), moderation
 - [ ] **5A.10 Tax-year earnings statements (M):** per-payee gross and commission, CSV, DAC7-shaped
       (the platform's own DAC7 filing stays in Phase 6)

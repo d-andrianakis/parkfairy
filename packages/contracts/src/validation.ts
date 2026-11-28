@@ -79,6 +79,7 @@ export const VALIDATION_MESSAGES = [
   'calendarUrlInvalid',
   /** A block's end at or before its start (5A.7): "Until" before "From", not a departure. */
   'untilBeforeFrom',
+  'declineReasonRequired',
 ] as const;
 export type ValidationMessage = (typeof VALIDATION_MESSAGES)[number];
 

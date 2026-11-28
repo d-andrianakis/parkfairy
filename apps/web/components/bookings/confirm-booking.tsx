@@ -66,6 +66,7 @@ export function ConfirmBooking({
   vehicles: savedVehicles = [],
   initialVehicleId = null,
   initialPlate = null,
+  request = false,
 }: {
   id: string;
   chooseAgainHref: string;
@@ -81,6 +82,8 @@ export function ConfirmBooking({
   initialVehicleId?: string | null;
   /** The plate to start with, where the booking carries on from one whose car is known (5A.5). */
   initialPlate?: string | null;
+  /** Held on a request listing (5A.8): the press sends a request to the owners. */
+  request?: boolean;
 }) {
   const t = useTranslations('Booking');
   const validation = useValidationMessage();
@@ -340,10 +343,10 @@ export function ConfirmBooking({
               {paying
                 ? busy === 'confirm'
                   ? t('continuing')
-                  : t('continueToPayment')
+                  : t(request ? 'continueToRequest' : 'continueToPayment')
                 : busy === 'confirm'
-                  ? t('confirming')
-                  : t('confirm')}
+                  ? t(request ? 'sendingRequest' : 'confirming')
+                  : t(request ? 'sendRequest' : 'confirm')}
             </Button>
           )}
           {asking ? null : (
@@ -406,6 +409,7 @@ export function ConfirmBooking({
             publishableKey={payment.publishableKey}
             amount={payment.amount}
             onPaying={setUnderWay}
+            request={request}
           />
         </Suspense>
       ) : null}

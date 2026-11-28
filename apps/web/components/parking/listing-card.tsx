@@ -7,7 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@parkfairy/ui/components/card';
-import { MapPin } from 'lucide-react';
+import { Hourglass, MapPin } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 
 import { Link } from '@/i18n/navigation';
@@ -106,6 +106,13 @@ export function ListingCard({
             <MapPin aria-hidden />
             {tAreas(listing.area)}
           </Badge>
+          {/* Booked on the owners' answer (5A.8, #97): said in words, never by the icon alone. */}
+          {listing.bookingMode === 'request' ? (
+            <Badge variant="secondary">
+              <Hourglass aria-hidden />
+              {t('requestBadge')}
+            </Badge>
+          ) : null}
           {result ? (
             <span className="text-sm text-muted-foreground">
               {t('distance', { distance: distance(result.distanceMeters) })}

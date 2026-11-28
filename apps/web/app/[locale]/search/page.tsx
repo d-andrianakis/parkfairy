@@ -101,6 +101,7 @@ async function load({ params, searchParams }: SearchPageProps) {
         query.vehicleHeightCm,
         query.vehicleLengthCm,
         query.vehicleWidthCm,
+        query.instant === 'true',
       )
     : undefined;
   const t = await getTranslations({ locale, namespace: 'Search' });

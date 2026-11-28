@@ -5,6 +5,7 @@ import { DEFAULT_TIME_ZONE, LocaleSchema } from './i18n.js';
 import { ListingOwnerRoleSchema } from './listing-owners.js';
 import {
   BOOKING_STEP_MINUTES,
+  BookingModeSchema,
   CANCELLATION_POLICIES,
   CancellationPolicySchema,
   HoursExceptionSchema,
@@ -866,6 +867,8 @@ export const OwnerListingSchema = z
     photos: z.array(OwnerPhotoSchema),
     proofs: z.array(OwnerProofSchema),
     landRegistrationNumber: z.string().nullable(),
+    /** At once, or on the owners' answer (5A.8): switched at any status, unreviewed (#94). */
+    bookingMode: BookingModeSchema,
   })
   .register(contractsRegistry, { id: 'OwnerListing' });
 export type OwnerListing = z.infer<typeof OwnerListingSchema>;

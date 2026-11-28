@@ -59,6 +59,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
                   ...defaultWindow(),
                   features: [],
                   security: [],
+                  instant: false,
                   vehicleHeight: '',
                   vehicleLength: '',
                   vehicleWidth: '',

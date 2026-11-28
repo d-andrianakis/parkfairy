@@ -335,6 +335,18 @@ function SearchFilters({ values, errors }: { values: SearchValues; errors: Searc
           ))}
         </div>
       </FieldSet>
+      <FieldSet>
+        <FieldLegend variant="label" className="text-muted-foreground">
+          {t('bookingHeading')}
+        </FieldLegend>
+        <FilterCheckbox
+          id="search-instant"
+          name="instant"
+          value="true"
+          checked={values.instant}
+          label={t('instantOnly')}
+        />
+      </FieldSet>
       {/* The hint belongs to the group, so it is read once, not after each of the three fields. */}
       <FieldSet aria-describedby="search-vehicle-hint">
         <FieldLegend variant="label" className="text-muted-foreground">

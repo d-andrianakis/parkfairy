@@ -72,6 +72,7 @@ export default function PaymentStep({
   publishableKey,
   amount,
   onPaying,
+  request = false,
 }: {
   id: string;
   clientSecret: string;
@@ -80,6 +81,8 @@ export default function PaymentStep({
   amount: string;
   /** Told when a payment is under way, and when it is over either way. */
   onPaying?: (paying: boolean) => void;
+  /** A request (5A.8): the card is only held, and charged if the owners accept. */
+  request?: boolean;
 }) {
   const t = useTranslations('Booking');
   const locale = useLocale() as 'el' | 'en';
@@ -102,9 +105,9 @@ export default function PaymentStep({
       <div className="grid gap-1">
         {/* It replaces the "Continue" press: the focus follows, unless the driver moved on. */}
         <FocusHeading id="payment-heading" className="text-xl">
-          {t('paymentHeading')}
+          {t(request ? 'requestPaymentHeading' : 'paymentHeading')}
         </FocusHeading>
-        <p>{t('paymentLead', { amount })}</p>
+        <p>{t(request ? 'requestPaymentLead' : 'paymentLead', { amount })}</p>
       </div>
       {failed ? (
         <LoadFailed
@@ -123,6 +126,7 @@ export default function PaymentStep({
             amount={amount}
             onPaying={onPaying}
             onLoadError={() => setFailed(true)}
+            request={request}
           />
         </Elements>
       )}
@@ -149,11 +153,13 @@ function PayForm({
   amount,
   onPaying,
   onLoadError,
+  request,
 }: {
   id: string;
   amount: string;
   onPaying?: (paying: boolean) => void;
   onLoadError: () => void;
+  request: boolean;
 }) {
   const t = useTranslations('Booking');
   const locale = useLocale();
@@ -233,7 +239,9 @@ function PayForm({
       {ready ? (
         <div>
           <Button type="submit" className={WRAPPING_BUTTON} aria-disabled={busy || undefined}>
-            {busy ? t('paying') : t('pay', { amount })}
+            {busy
+              ? t(request ? 'authorizing' : 'paying')
+              : t(request ? 'authorize' : 'pay', { amount })}
           </Button>
         </div>
       ) : null}

@@ -42,6 +42,7 @@ export const progressFixture = (
 
 export const listingFixture = (overrides: Partial<OwnerListing> = {}): OwnerListing => ({
   id: LISTING_ID,
+  bookingMode: 'instant',
   status: 'draft',
   role: 'primary',
   locked: false,

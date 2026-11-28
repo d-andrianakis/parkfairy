@@ -1468,6 +1468,81 @@
         ]
       }
     },
+    "/v1/owner/listings/{id}/booking-mode": {
+      "put": {
+        "operationId": "saveListingBookingMode",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerBookingModeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerBookingMode"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/v1/owner/listings/{id}/price-suggestion": {
       "get": {
         "operationId": "getListingPriceSuggestion",
@@ -6179,6 +6254,213 @@
         ]
       }
     },
+    "/v1/owner/listings/{id}/requests": {
+      "get": {
+        "operationId": "getListingRequests",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerBookingRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/v1/owner/listings/{id}/requests/{bookingId}/accept": {
+      "post": {
+        "operationId": "acceptRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bookingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/v1/owner/listings/{id}/requests/{bookingId}/decline": {
+      "post": {
+        "operationId": "declineRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bookingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerBookingDeclineInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/v1/owner/listings/{id}/bookings/{bookingId}/overstay": {
       "post": {
         "operationId": "reportOverstay",
@@ -8154,6 +8436,13 @@
         ],
         "additionalProperties": false
       },
+      "BookingMode": {
+        "type": "string",
+        "enum": [
+          "instant",
+          "request"
+        ]
+      },
       "ParkingListingSummary": {
         "type": "object",
         "properties": {
@@ -8210,6 +8499,9 @@
                 "$ref": "#/components/schemas/ListingPhoto"
               }
             ]
+          },
+          "bookingMode": {
+            "$ref": "#/components/schemas/BookingMode"
           }
         },
         "required": [
@@ -8224,7 +8516,8 @@
           "features",
           "security",
           "spaceCount",
-          "coverPhoto"
+          "coverPhoto",
+          "bookingMode"
         ],
         "additionalProperties": false
       },
@@ -8300,6 +8593,9 @@
               }
             ]
           },
+          "bookingMode": {
+            "$ref": "#/components/schemas/BookingMode"
+          },
           "latitude": {
             "type": "number"
           },
@@ -8333,6 +8629,7 @@
           "security",
           "spaceCount",
           "coverPhoto",
+          "bookingMode",
           "latitude",
           "longitude",
           "distanceMeters",
@@ -8703,6 +9000,9 @@
               }
             ]
           },
+          "bookingMode": {
+            "$ref": "#/components/schemas/BookingMode"
+          },
           "description": {
             "nullable": true,
             "type": "string"
@@ -8777,6 +9077,7 @@
           "security",
           "spaceCount",
           "coverPhoto",
+          "bookingMode",
           "description",
           "latitude",
           "longitude",
@@ -8909,6 +9210,7 @@
         "type": "string",
         "enum": [
           "pending",
+          "authorized",
           "processing",
           "succeeded",
           "refunding",
@@ -8983,11 +9285,176 @@
         ],
         "additionalProperties": false
       },
+      "RequestEndReason": {
+        "type": "string",
+        "enum": [
+          "space_unavailable",
+          "vehicle_wont_fit",
+          "other",
+          "no_answer",
+          "listing_unavailable"
+        ]
+      },
+      "BookingRequest": {
+        "type": "object",
+        "properties": {
+          "answerBy": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "answeredAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "declineReason": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RequestEndReason"
+              }
+            ]
+          }
+        },
+        "required": [
+          "answerBy",
+          "answeredAt",
+          "declineReason"
+        ],
+        "additionalProperties": false
+      },
+      "OwnerBookingDeclineInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "space_unavailable",
+              "vehicle_wont_fit",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "OwnerBookingModeInput": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/BookingMode"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "OwnerBookingMode": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/BookingMode"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "OwnerBookingRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "spaceLabel": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "driverName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "vehiclePlate": {
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "answerBy": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "spaceLabel",
+          "start",
+          "end",
+          "driverName",
+          "vehiclePlate",
+          "total",
+          "answerBy"
+        ],
+        "additionalProperties": false
+      },
+      "OwnerBookingRequests": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerBookingRequest"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "bookingMode": {
+            "$ref": "#/components/schemas/BookingMode"
+          },
+          "canSetMode": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requests",
+          "more",
+          "bookingMode",
+          "canSetMode"
+        ],
+        "additionalProperties": false
+      },
       "BookingStatus": {
         "type": "string",
         "enum": [
           "held",
+          "requested",
           "confirmed",
+          "declined",
           "cancelled",
           "expired",
           "released"
@@ -9057,6 +9524,12 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "withdraw": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "additionalProperties": false
@@ -9306,6 +9779,14 @@
                 "$ref": "#/components/schemas/BookingContinues"
               }
             ]
+          },
+          "request": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookingRequest"
+              }
+            ]
           }
         },
         "required": [
@@ -9336,7 +9817,8 @@
           "canReportOccupied",
           "canExtend",
           "extension",
-          "continues"
+          "continues",
+          "request"
         ],
         "additionalProperties": false
       },
@@ -11640,6 +12122,9 @@
           "landRegistrationNumber": {
             "nullable": true,
             "type": "string"
+          },
+          "bookingMode": {
+            "$ref": "#/components/schemas/BookingMode"
           }
         },
         "required": [
@@ -11656,7 +12141,8 @@
           "prices",
           "photos",
           "proofs",
-          "landRegistrationNumber"
+          "landRegistrationNumber",
+          "bookingMode"
         ],
         "additionalProperties": false
       },

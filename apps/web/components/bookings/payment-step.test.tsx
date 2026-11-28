@@ -83,6 +83,39 @@ afterEach(() => {
 });
 
 describe('PaymentStep', () => {
+  it('says a request’s card is only held, in both languages (5A.8)', async () => {
+    const { unmount } = renderInSubtree(
+      <PaymentStep
+        id={ID}
+        clientSecret="pi_1_secret_2"
+        publishableKey="pk_test_request"
+        amount="€4.00"
+        request
+      />,
+    );
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Hold the amount on your card' }),
+    ).toHaveFocus();
+    expect(screen.getByText(/taken only if the owner accepts/)).toBeInTheDocument();
+    unmount();
+    renderInSubtree(
+      <PaymentStep
+        id={ID}
+        clientSecret="pi_1_secret_2"
+        publishableKey="pk_test_request_el"
+        amount="4,00 €"
+        request
+      />,
+      { locale: 'el' },
+    );
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Δέσμευση του ποσού στην κάρτα σας' }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Δέσμευση 4,00 € και αποστολή αιτήματος' }),
+    ).toBeInTheDocument();
+  });
+
   it('takes the focus to say what is paid, with Stripe’s fields in the page’s language', async () => {
     const { container } = show('el', '4,00 €');
     expect(screen.getByRole('heading', { level: 2, name: 'Πληρωμή' })).toHaveFocus();

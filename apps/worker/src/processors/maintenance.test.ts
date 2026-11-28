@@ -5,6 +5,7 @@ import {
   deleteStaleHolds,
   deleteUnconfirmedAccounts,
   expireLapsedHolds,
+  lapseUnansweredRequests,
   purgeListingHandovers,
   purgeListingInvites,
 } from '@parkfairy/database';
@@ -25,6 +26,7 @@ vi.mock('@parkfairy/database', () => ({
   deleteEndedSpaceBlocks: vi.fn(),
   deleteUnconfirmedAccounts: vi.fn(),
   expireLapsedHolds: vi.fn(),
+  lapseUnansweredRequests: vi.fn(),
   deleteStaleHolds: vi.fn(),
   purgeListingHandovers: vi.fn(),
   purgeListingInvites: vi.fn(),
@@ -154,6 +156,20 @@ describe('maintenance processor', () => {
       ).resolves.toEqual({ expired: 2 });
       expect(expireLapsedHolds).toHaveBeenCalledWith(db, new Date('2026-12-26T09:00:00Z'));
     });
+  });
+
+  it('declines the requests nobody answered by now, every minute (5A.8)', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-26T09:00:00Z'), toFake: ['Date'] });
+    vi.mocked(lapseUnansweredRequests).mockResolvedValue(3);
+    const db = {} as Database;
+    expect(maintenanceProcessor.schedules).toContainEqual({
+      id: 'lapse-unanswered-requests',
+      everyMs: 60_000,
+    });
+    await expect(
+      maintenanceProcessor.process(jobNamed('lapse-unanswered-requests'), { db, logger, email }),
+    ).resolves.toEqual({ lapsed: 3 });
+    expect(lapseUnansweredRequests).toHaveBeenCalledWith(db, new Date('2026-12-26T09:00:00Z'));
   });
 
   it('deletes holds that never became bookings, a week after they settled, hourly', async () => {

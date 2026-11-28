@@ -9,6 +9,7 @@ import { ListingCard } from './listing-card';
 
 const listing: ParkingListingSummary = {
   slug: 'syntagma-square-garage',
+  bookingMode: 'instant',
   name: 'Γκαράζ Πλατείας Συντάγματος',
   address: 'Όθωνος 10, Αθήνα 105 57',
   area: 'syntagma',
@@ -58,6 +59,23 @@ describe('ListingCard', () => {
     expect(security).toHaveTextContent('CCTV');
     expect(security).toHaveTextContent('Gated entry');
     expect(screen.getByRole('list', { name: 'Features' })).toHaveTextContent('Covered');
+  });
+
+  it('says in words that a listing takes requests, and nothing for an instant one (5A.8)', () => {
+    const { unmount } = renderWithProviders(
+      <ListingCard listing={{ ...result, bookingMode: 'request' }} />,
+    );
+    expect(screen.getByText('Request to book')).toBeVisible();
+    unmount();
+    renderWithProviders(<ListingCard listing={{ ...result, bookingMode: 'request' }} />, {
+      locale: 'el',
+    });
+    expect(screen.getByText('Κράτηση με αίτημα')).toBeVisible();
+  });
+
+  it('has no request label for an instant listing', () => {
+    renderWithProviders(<ListingCard listing={result} />);
+    expect(screen.queryByText('Request to book')).not.toBeInTheDocument();
   });
 
   it('says it in Greek', () => {

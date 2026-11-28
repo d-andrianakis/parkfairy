@@ -4,6 +4,7 @@ import {
   deleteStaleHolds,
   deleteUnconfirmedAccounts,
   expireLapsedHolds,
+  lapseUnansweredRequests,
   purgeListingHandovers,
   purgeListingInvites,
   purgeStripeEvents,
@@ -42,6 +43,8 @@ export const maintenanceProcessor: QueueProcessor = {
     // Availability already reads a lapsed hold as free; this lets the exclusion constraint too,
     // so a confirmation after the hold (decision #3) sees the space as it is.
     { id: 'expire-lapsed-holds', everyMs: 60_000 },
+    // Requests nobody answered in time (5A.8): declined, and the driver told within a minute.
+    { id: 'lapse-unanswered-requests', everyMs: 60_000 },
     { id: 'delete-stale-holds', everyMs: DAY_MS / 24 },
     { id: 'purge-stripe-events', everyMs: DAY_MS },
     { id: 'purge-listing-invites', everyMs: DAY_MS },
@@ -75,6 +78,11 @@ export const maintenanceProcessor: QueueProcessor = {
         const expired = await expireLapsedHolds(db, new Date());
         if (expired > 0) logger.info({ expired }, 'lapsed holds expired');
         return { expired };
+      }
+      case 'lapse-unanswered-requests': {
+        const lapsed = await lapseUnansweredRequests(db, new Date());
+        if (lapsed > 0) logger.info({ lapsed }, 'unanswered requests declined');
+        return { lapsed };
       }
       case 'delete-stale-holds': {
         const deleted = await deleteStaleHolds(db, new Date(Date.now() - STALE_HOLD_DAYS * DAY_MS));

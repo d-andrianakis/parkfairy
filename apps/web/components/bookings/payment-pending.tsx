@@ -55,7 +55,8 @@ export function PaymentPending({
     inFlight.current = false;
     if (!outcome.ok || !outcome.data) return 'unknown';
     const { status, payment } = outcome.data;
-    if (status === 'confirmed') return 'booked';
+    // Booked, or a request's card held and sent to the owners (5A.8): either way, what the page says.
+    if (status === 'confirmed' || status === 'requested') return 'booked';
     if (payment === 'refunding' || payment === 'refunded') return 'refunded';
     // Called off at Stripe (the hold lapsed, 4.2): it can't be paid now.
     if (payment === 'pending' || payment === 'canceled' || payment === null) return 'unpaid';

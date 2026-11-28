@@ -40,6 +40,8 @@ export type ListingPhoto = {
   color: string;
 };
 
+export type BookingMode = 'instant' | 'request';
+
 export type ParkingListingSummary = {
   slug: string;
   name: string;
@@ -53,6 +55,7 @@ export type ParkingListingSummary = {
   security: Array<SecurityFeature>;
   spaceCount: number;
   coverPhoto: ListingPhoto | null;
+  bookingMode: BookingMode;
 };
 
 export type FeaturedParkingResponse = {
@@ -72,6 +75,7 @@ export type ParkingSearchResult = {
   security: Array<SecurityFeature>;
   spaceCount: number;
   coverPhoto: ListingPhoto | null;
+  bookingMode: BookingMode;
   latitude: number;
   longitude: number;
   distanceMeters: number;
@@ -156,6 +160,7 @@ export type ParkingListingDetail = {
   security: Array<SecurityFeature>;
   spaceCount: number;
   coverPhoto: ListingPhoto | null;
+  bookingMode: BookingMode;
   description: string | null;
   latitude: number;
   longitude: number;
@@ -199,7 +204,7 @@ export type OccupiedReport = {
 export type CheckoutKind = 'payment' | 'confirm';
 
 export type PaymentStatus =
-  'pending' | 'processing' | 'succeeded' | 'refunding' | 'refunded' | 'canceled';
+  'pending' | 'authorized' | 'processing' | 'succeeded' | 'refunding' | 'refunded' | 'canceled';
 
 export type BookingPayment = {
   clientSecret: string;
@@ -221,7 +226,48 @@ export type PayoutLink = {
   url: string;
 };
 
-export type BookingStatus = 'held' | 'confirmed' | 'cancelled' | 'expired' | 'released';
+export type RequestEndReason =
+  'space_unavailable' | 'vehicle_wont_fit' | 'other' | 'no_answer' | 'listing_unavailable';
+
+export type BookingRequest = {
+  answerBy: string | null;
+  answeredAt: string | null;
+  declineReason: RequestEndReason | null;
+};
+
+export type OwnerBookingDeclineInput = {
+  reason: 'space_unavailable' | 'vehicle_wont_fit' | 'other';
+};
+
+export type OwnerBookingModeInput = {
+  mode: BookingMode;
+};
+
+export type OwnerBookingMode = {
+  mode: BookingMode;
+};
+
+export type OwnerBookingRequest = {
+  id: string;
+  reference: string;
+  spaceLabel: string;
+  start: string;
+  end: string;
+  driverName: string;
+  vehiclePlate: string;
+  total: Money;
+  answerBy: string;
+};
+
+export type OwnerBookingRequests = {
+  requests: Array<OwnerBookingRequest>;
+  more: boolean;
+  bookingMode: BookingMode;
+  canSetMode: boolean;
+};
+
+export type BookingStatus =
+  'held' | 'requested' | 'confirmed' | 'declined' | 'cancelled' | 'expired' | 'released';
 
 export type BookingCanceller = 'driver' | 'owner';
 
@@ -240,6 +286,7 @@ export type BookingConfirmInput = {
 
 export type BookingCancelInput = {
   expectedRefundMinor?: number;
+  withdraw?: true;
 };
 
 export type BookingListing = {
@@ -295,6 +342,7 @@ export type Booking = {
   canExtend: boolean;
   extension: BookingExtensionLink | null;
   continues: BookingContinues | null;
+  request: BookingRequest | null;
 };
 
 export type BookingListQuery = {
@@ -873,6 +921,7 @@ export type OwnerListing = {
   photos: Array<OwnerPhoto>;
   proofs: Array<OwnerProof>;
   landRegistrationNumber: string | null;
+  bookingMode: BookingMode;
 };
 
 export type OwnerListingCreated = {
@@ -2103,6 +2152,31 @@ export type CopyListingHoursExceptionsResponses = {
 
 export type CopyListingHoursExceptionsResponse =
   CopyListingHoursExceptionsResponses[keyof CopyListingHoursExceptionsResponses];
+
+export type SaveListingBookingModeData = {
+  body: OwnerBookingModeInput;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/booking-mode';
+};
+
+export type SaveListingBookingModeErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type SaveListingBookingModeError =
+  SaveListingBookingModeErrors[keyof SaveListingBookingModeErrors];
+
+export type SaveListingBookingModeResponses = {
+  200: OwnerBookingMode;
+};
+
+export type SaveListingBookingModeResponse =
+  SaveListingBookingModeResponses[keyof SaveListingBookingModeResponses];
 
 export type GetListingPriceSuggestionData = {
   body?: never;
@@ -3611,6 +3685,78 @@ export type CancelListingBookingResponses = {
 
 export type CancelListingBookingResponse =
   CancelListingBookingResponses[keyof CancelListingBookingResponses];
+
+export type GetListingRequestsData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/requests';
+};
+
+export type GetListingRequestsErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+};
+
+export type GetListingRequestsError = GetListingRequestsErrors[keyof GetListingRequestsErrors];
+
+export type GetListingRequestsResponses = {
+  200: OwnerBookingRequests;
+};
+
+export type GetListingRequestsResponse =
+  GetListingRequestsResponses[keyof GetListingRequestsResponses];
+
+export type AcceptRequestData = {
+  body?: never;
+  path: {
+    id: string;
+    bookingId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/requests/{bookingId}/accept';
+};
+
+export type AcceptRequestErrors = {
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type AcceptRequestError = AcceptRequestErrors[keyof AcceptRequestErrors];
+
+export type AcceptRequestResponses = {
+  204: void;
+};
+
+export type AcceptRequestResponse = AcceptRequestResponses[keyof AcceptRequestResponses];
+
+export type DeclineRequestData = {
+  body: OwnerBookingDeclineInput;
+  path: {
+    id: string;
+    bookingId: string;
+  };
+  query?: never;
+  url: '/v1/owner/listings/{id}/requests/{bookingId}/decline';
+};
+
+export type DeclineRequestErrors = {
+  400: ErrorResponse;
+  401: ErrorResponse;
+  404: ErrorResponse;
+  409: ErrorResponse;
+};
+
+export type DeclineRequestError = DeclineRequestErrors[keyof DeclineRequestErrors];
+
+export type DeclineRequestResponses = {
+  204: void;
+};
+
+export type DeclineRequestResponse = DeclineRequestResponses[keyof DeclineRequestResponses];
 
 export type ReportOverstayData = {
   body: OverstayReportInput;

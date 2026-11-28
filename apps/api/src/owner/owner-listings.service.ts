@@ -18,6 +18,9 @@ import {
   type ListingSpacesInput,
   type ListingStatus,
   OWNER_LISTINGS_MAX,
+  type OwnerBookingMode,
+  type OwnerBookingModeInput,
+  OwnerBookingModeSchema,
   type OwnerHoursCopy,
   OwnerHoursCopySchema,
   type OwnerHoursException,
@@ -346,7 +349,23 @@ export class OwnerListingsService {
       photos,
       proofs,
       landRegistrationNumber: row.landRegistrationNumber,
+      bookingMode: row.bookingMode,
     });
+  }
+
+  /**
+   * Switches how the listing takes bookings (5A.8, #94): owners and co-owners, never managers, at any
+   * status and with no review, as it changes when a driver is booked and not what staff checked. Holds
+   * keep the mode they were made under, so open requests still need an answer after a switch back.
+   */
+  async setBookingMode(
+    userId: string,
+    id: string,
+    { mode }: OwnerBookingModeInput,
+  ): Promise<OwnerBookingMode> {
+    const row = await this.owned(userId, id);
+    await this.db.update(listing).set({ bookingMode: mode }).where(eq(listing.id, row.id));
+    return OwnerBookingModeSchema.parse({ mode });
   }
 
   /** The closures page's read: the listing's name and its entries, in two queries. */

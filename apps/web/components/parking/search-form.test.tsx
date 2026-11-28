@@ -16,6 +16,7 @@ const byId = (id: string) => document.getElementById(id) as HTMLElement;
 
 const values: SearchValues = {
   area: 'koukaki',
+  instant: false,
   place: '',
   placeLocale: '',
   latitude: '',

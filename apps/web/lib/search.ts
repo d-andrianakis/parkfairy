@@ -56,6 +56,8 @@ export interface SearchValues extends WindowValues {
   /** Filters (5A.1): what the space and the parking must have, and the vehicle's size in cm. */
   features: ParkingFeature[];
   security: SecurityFeature[];
+  /** Only listings that book at once (5A.8, #97). */
+  instant: boolean;
   vehicleHeight: string;
   vehicleLength: string;
   vehicleWidth: string;
@@ -221,6 +223,8 @@ export function parseSearch(
     ...window.values,
     features: listOf(params.features, PARKING_FEATURES),
     security: listOf(params.security, SECURITY_FEATURES),
+    // Anything but `true` (edited by hand) is the filter off, not an error.
+    instant: first(params.instant) === 'true',
     vehicleHeight: sizeOf(params.vehicleHeightCm),
     vehicleLength: sizeOf(params.vehicleLengthCm),
     vehicleWidth: sizeOf(params.vehicleWidthCm),
@@ -237,6 +241,7 @@ export function parseSearch(
     end: window.end ?? '',
     features: values.features.length > 0 ? values.features : undefined,
     security: values.security.length > 0 ? values.security : undefined,
+    instant: values.instant ? 'true' : undefined,
     vehicleHeightCm: values.vehicleHeight,
     vehicleLengthCm: values.vehicleLength,
     vehicleWidthCm: values.vehicleWidth,

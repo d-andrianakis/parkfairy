@@ -249,13 +249,21 @@ export class AdminListingsService {
       const cancelled = cancelBookings
         ? await this.bookings.cancelUpcomingForStaff(tx, adminId, row.id)
         : 0;
+      // Requests waiting (5A.8) can't be accepted on a listing taken down, whatever staff chose.
+      const declined = await this.bookings.declineRequestsForStaff(tx, row.id);
       await this.tellPrimary(tx, row.id, 'listing-suspended');
       await recordAudit(tx, {
         actorId: adminId,
         action: 'listing.suspended',
         targetType: 'listing',
         targetId: row.id,
-        details: { from: 'published', note, cancelBookings, bookingsCancelled: cancelled },
+        details: {
+          from: 'published',
+          note,
+          cancelBookings,
+          bookingsCancelled: cancelled,
+          requestsDeclined: declined,
+        },
       });
     });
     return this.read(this.db, adminId, id);

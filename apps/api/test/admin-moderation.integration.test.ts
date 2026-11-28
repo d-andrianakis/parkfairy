@@ -293,7 +293,14 @@ describe('moderation (5.2c2: #78–#81)', () => {
           action: 'listing.suspended',
           actorId: admin.id,
           targetType: 'listing',
-          details: { from: 'published', note: WHY, cancelBookings: false, bookingsCancelled: 0 },
+          details: {
+            from: 'published',
+            note: WHY,
+            cancelBookings: false,
+            bookingsCancelled: 0,
+            // Requests waiting are declined whatever staff chose (5A.8): none here.
+            requestsDeclined: 0,
+          },
         },
       ]);
     });

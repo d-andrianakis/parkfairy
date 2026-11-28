@@ -64,6 +64,7 @@ const space = (id: string, label: string, total: number) => ({
 
 const listing = (overrides: Partial<ParkingListingDetail> = {}): ParkingListingDetail => ({
   slug: 'ermou-garage',
+  bookingMode: 'instant',
   name: 'Γκαράζ Ερμού',
   address: 'Ερμού 1, Αθήνα',
   area: 'syntagma',
@@ -154,6 +155,16 @@ describe('the listing page’s booking', () => {
     expect(notice.closest('section')).toHaveAttribute('id', 'spaces');
     expect(screen.getByText(/Choose a space below, or other times/)).toBeInTheDocument();
     await expectNoAxeViolations(container);
+  });
+
+  it('says a request listing’s owner answers within 24 hours, and nothing of it otherwise (5A.8)', async () => {
+    const { unmount } = await show(listing({ bookingMode: 'request' }), true);
+    expect(
+      screen.getByText(/The owner accepts or declines each booking within 24 hours/),
+    ).toBeInTheDocument();
+    unmount();
+    await show(listing(), true);
+    expect(screen.queryByText(/accepts or declines each booking/)).not.toBeInTheDocument();
   });
 
   it('says nothing of it on an ordinary visit', async () => {

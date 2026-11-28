@@ -26,6 +26,8 @@ export interface PaymentState {
   amountMinor: number;
   /** What Stripe actually took, and what of it went back since: only all-in, none-back books. */
   receivedMinor: number;
+  /** Held on the card and not taken yet: a request's authorisation (5A.8), until captured. */
+  capturableMinor: number;
   refundedMinor: number;
   /** The charge that took the money (`ch_…`): an owner's transfer is tied to it. */
   chargeId: string | null;
@@ -110,13 +112,22 @@ export interface PaymentsGateway {
   }): Promise<string>;
   /** A one-time sign-in to the owner's Express dashboard. */
   dashboardLink(accountId: string): Promise<string>;
-  /** One PaymentIntent per booking: asked again, the same one (idempotency key). */
+  /**
+   * One PaymentIntent per booking: asked again, the same one (idempotency key). `manual` for a
+   * request (5A.8): the card is authorised, and nothing is taken until `capturePayment`.
+   */
   createPayment(input: {
     bookingId: string;
     reference: string;
     amountMinor: number;
     currency: string;
+    capture?: 'automatic' | 'manual';
   }): Promise<PaymentState>;
+  /**
+   * Takes what a request's authorisation holds (5A.8): the owners accepted. Asked again, the same
+   * capture (idempotency key); one captured, called off or lapsed meanwhile comes back as it is.
+   */
+  capturePayment(paymentIntentId: string, bookingId: string): Promise<PaymentState>;
   payment(paymentIntentId: string): Promise<PaymentState>;
   /** All of it back to the driver; asked again, the same refund (idempotency key). */
   refundPayment(paymentIntentId: string, reason: 'not_bookable'): Promise<void>;
@@ -208,6 +219,8 @@ export function paymentStatusOf(status: Stripe.PaymentIntent.Status): PaymentSta
   if (status === 'succeeded') return 'succeeded';
   if (status === 'processing') return 'processing';
   if (status === 'canceled') return 'canceled';
+  // A request's card authorised, waiting for the owners (5A.8): held, not taken.
+  if (status === 'requires_capture') return 'authorized';
   // Not paid yet: waiting for a card, a declined one to be replaced, or 3-D Secure.
   return 'pending';
 }
@@ -226,6 +239,8 @@ const REFUND_EVENTS = new Set(['refund.updated', 'refund.failed', 'charge.refund
 
 const PAYMENT_EVENTS = new Set([
   'payment_intent.succeeded',
+  // A request's card authorised (5A.8): the booking waits for its owners.
+  'payment_intent.amount_capturable_updated',
   'payment_intent.processing',
   'payment_intent.payment_failed',
   'payment_intent.canceled',
@@ -270,6 +285,7 @@ function stateOf(intent: Stripe.PaymentIntent): PaymentState {
     status: paymentStatusOf(intent.status),
     amountMinor: intent.amount,
     receivedMinor: intent.amount_received,
+    capturableMinor: intent.amount_capturable,
     refundedMinor: charge?.amount_refunded ?? 0,
     chargeId:
       charge?.id ?? (typeof intent.latest_charge === 'string' ? intent.latest_charge : null),
@@ -376,13 +392,16 @@ export function stripeGateway(
       }),
     dashboardLink: (accountId) =>
       call(async () => (await client.accounts.createLoginLink(accountId)).url),
-    createPayment: ({ bookingId, reference, amountMinor, currency }) =>
+    createPayment: ({ bookingId, reference, amountMinor, currency, capture = 'automatic' }) =>
       call(async () =>
         stateOf(
           await client.paymentIntents.create(
             {
               amount: amountMinor,
               currency: currency.toLowerCase(),
+              // A request (5A.8): authorised now, taken only when the owners accept, within a day,
+              // well inside the week a card authorisation lasts.
+              capture_method: capture,
               // Cards (wallets included) answer at once: a method that takes days would settle
               // long after the ten-minute hold, mostly into a refund (#3).
               allowed_payment_method_types: ['card'],
@@ -395,6 +414,29 @@ export function stripeGateway(
           ),
         ),
       ),
+    capturePayment: (paymentIntentId, bookingId) =>
+      call(async () => {
+        try {
+          return stateOf(
+            await client.paymentIntents.capture(
+              paymentIntentId,
+              { expand: ['latest_charge'] },
+              { idempotencyKey: `booking-capture-${bookingId}` },
+            ),
+          );
+        } catch (error) {
+          // Captured, called off or lapsed since we last looked: it is as it is.
+          if (
+            error instanceof Stripe.errors.StripeError &&
+            error.code === 'payment_intent_unexpected_state'
+          ) {
+            return stateOf(
+              await client.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] }),
+            );
+          }
+          throw error;
+        }
+      }),
     payment: (paymentIntentId) =>
       call(async () =>
         stateOf(

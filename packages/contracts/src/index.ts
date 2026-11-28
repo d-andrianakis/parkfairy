@@ -19,6 +19,7 @@ export * from './payments.js';
 export * from './places.js';
 export * from './price-insights.js';
 export * from './registry.js';
+export * from './requests.js';
 export * from './time.js';
 export * from './users.js';
 export * from './validation.js';

@@ -12,6 +12,7 @@ import {
 import { CheckoutKindSchema, PaymentStatusSchema } from './payments.js';
 import { isVehiclePlate } from './plates.js';
 import { contractsRegistry } from './registry.js';
+import { BookingRequestSchema, REQUEST_ERROR_CODES } from './requests.js';
 import { message, NAME_MAX_LENGTH } from './validation.js';
 
 export * from './plates.js';
@@ -19,9 +20,19 @@ export * from './plates.js';
 /**
  * A booking's life. `held` keeps the space for HOLD_MINUTES; `confirmed` is booked; a hold that ran
  * out is `expired` and one the driver let go (or replaced with another) `released`; a booking
- * called off is `cancelled`. Only `held` and `confirmed` take the space.
+ * called off is `cancelled`. On a request listing (5A.8) a paid hold is `requested` until the
+ * owners answer, and `declined` if they say no or nobody answers in time; a request the driver
+ * withdraws is `released`. Only `held`, `requested` and `confirmed` take the space.
  */
-export const BOOKING_STATUSES = ['held', 'confirmed', 'cancelled', 'expired', 'released'] as const;
+export const BOOKING_STATUSES = [
+  'held',
+  'requested',
+  'confirmed',
+  'declined',
+  'cancelled',
+  'expired',
+  'released',
+] as const;
 export const BookingStatusSchema = z.enum(BOOKING_STATUSES).register(contractsRegistry, {
   id: 'BookingStatus',
 });
@@ -34,13 +45,18 @@ export type BookingStatus = z.infer<typeof BookingStatusSchema>;
  * a space (a request waiting for the owner, a renewal waiting to be charged) is added here, in a
  * migration that recreates both, and in `LAPSING_STATUSES` if it stops holding at `hold_expires_at`.
  */
-export const BLOCKING_STATUSES = ['held', 'confirmed'] as const satisfies readonly BookingStatus[];
+export const BLOCKING_STATUSES = [
+  'held',
+  'requested',
+  'confirmed',
+] as const satisfies readonly BookingStatus[];
 
 /**
  * Of those, the ones that stop taking the space when `hold_expires_at` passes, whether or not the
- * sweep has marked them yet. A confirmed booking takes it until `blocked_until`.
+ * sweep has marked them yet: a hold's ten minutes, a request's deadline for an answer (5A.8). A
+ * confirmed booking takes it until `blocked_until`.
  */
-export const LAPSING_STATUSES = ['held'] as const satisfies readonly BlockingStatus[];
+export const LAPSING_STATUSES = ['held', 'requested'] as const satisfies readonly BlockingStatus[];
 
 export type BlockingStatus = (typeof BLOCKING_STATUSES)[number];
 
@@ -110,6 +126,11 @@ export type BookingConfirmInput = z.infer<typeof BookingConfirmInputSchema>;
 export const BookingCancelInputSchema = z
   .object({
     expectedRefundMinor: z.int(message('invalid')).nonnegative(message('invalid')).optional(),
+    /**
+     * Withdrawing a request still waiting (5A.8): refused (`REQUEST_NOT_OPEN`) if it is anything
+     * else now, so a page left open after the owners accepted never cancels the booking instead.
+     */
+    withdraw: z.literal(true, message('invalid')).optional(),
   })
   .strict()
   .register(contractsRegistry, { id: 'BookingCancelInput' });
@@ -163,7 +184,10 @@ export const BookingSchema = z
     total: MoneySchema,
     /** The listing's policy when the space was held; a later change doesn't reach this booking. */
     cancellationPolicy: CancellationPolicySchema,
-    /** Until when a hold keeps the space; confirming works only until then (decision #37). */
+    /**
+     * Until when a hold keeps the space; confirming works only until then (decision #37). On a
+     * request waiting for its answer (5A.8), the answer's deadline.
+     */
     holdExpiresAt: z.iso.datetime(),
     /** How many more times the hold may be kept for another HOLD_MINUTES. */
     holdExtensionsLeft: z.int().nonnegative(),
@@ -203,6 +227,8 @@ export const BookingSchema = z
     extension: BookingExtensionLinkSchema.nullable(),
     /** The booking this one extends, if it does: its reference and car (5A.5). */
     continues: BookingContinuesSchema.nullable(),
+    /** Made on a request listing (5A.8): where the owners' answer stands. Null for an instant one. */
+    request: BookingRequestSchema.nullable(),
   })
   .register(contractsRegistry, { id: 'Booking' });
 
@@ -221,7 +247,10 @@ const page = z.coerce
   .max(BOOKINGS_MAX_PAGE, message('invalid'))
   .default(1);
 
-/** `upcoming`: confirmed and not over, and holds still running. `past`: the rest but lapsed holds. */
+/**
+ * `upcoming`: confirmed and not over, holds still running, requests waiting for an answer. `past`:
+ * the rest but lapsed holds, declined requests included.
+ */
 export const BOOKING_LISTS = ['upcoming', 'past'] as const;
 export const BookingListQuerySchema = z
   .object({ when: z.enum(BOOKING_LISTS, message('invalid')).default('upcoming'), page })
@@ -333,5 +362,7 @@ export const BOOKING_ERROR_CODES = [
   ...OCCUPIED_ERROR_CODES,
   /** Extending a stay under way (5A.5). */
   ...EXTENSION_ERROR_CODES,
+  /** Request-to-book (5A.8). */
+  ...REQUEST_ERROR_CODES,
 ] as const;
 export type BookingErrorCode = (typeof BOOKING_ERROR_CODES)[number];

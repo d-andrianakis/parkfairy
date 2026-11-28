@@ -1,3 +1,4 @@
+import { REQUEST_ACCEPT_CLAIM_MINUTES } from '@parkfairy/contracts';
 import { sql } from 'drizzle-orm';
 
 import type { Database } from './client.js';
@@ -21,6 +22,67 @@ export async function expireLapsedHolds(db: Database, now: Date): Promise<number
       limit ${SWEEP_LIMIT}
       for update skip locked
     )`);
+  return rowCount ?? 0;
+}
+
+/**
+ * Ends the requests nobody answered by their deadline (5A.8): `declined` for want of an answer
+ * (`no_answer`), the plate let go (it was only ever for a booking), and the driver told, in the same
+ * statement so neither happens without the other. The card's authorisation is called off by the
+ * payments sweep (`lapsedPayments`), so no money moved. A request an owner has in hand (accepting
+ * it) is skipped, and settled there. Availability already reads it as free from the deadline on;
+ * a hold on the space (`spaceId`) runs this for that space first, so the exclusion constraint
+ * agrees. Returns how many went.
+ */
+export async function lapseUnansweredRequests(
+  db: Pick<Database, 'execute'>,
+  /** The sweep's time; without it the database's clock, which availability reads (the hold path). */
+  now?: Date,
+  spaceId?: string,
+): Promise<number> {
+  const cutoff = now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
+  const { rowCount } = await db.execute(sql`
+    with lapsed as (
+      update ${bookings} b
+      set status = 'declined', decline_reason = 'no_answer', vehicle_plate = null,
+        answered_at = null, answered_by_user_id = null, updated_at = now()
+      where b.id in (
+        select id from ${bookings}
+        where status = 'requested' and hold_expires_at <= ${cutoff}
+          -- An owner accepting it now (the claim, REQUEST_ACCEPT_CLAIM_MINUTES): theirs to settle.
+          and (answered_at is null
+            or answered_at <= now() - make_interval(mins => ${REQUEST_ACCEPT_CLAIM_MINUTES}))
+          ${spaceId ? sql`and space_id = ${spaceId}` : sql``}
+        order by hold_expires_at
+        limit ${SWEEP_LIMIT}
+        for update skip locked
+      )
+      returning b.*
+    )
+    insert into email_outbox (kind, user_id, payload, dedupe_key)
+    select 'booking-request-expired', b.user_id,
+      jsonb_build_object(
+        'listingName', b.listing_name,
+        'contentLocale', b.listing_locale,
+        'booking', jsonb_build_object(
+          'id', b.id,
+          'listingId', b.location_id,
+          'reference', b.reference,
+          'address', b.listing_address,
+          'contentLocale', b.listing_locale,
+          'spaceLabel', b.space_label,
+          'start', to_char(b.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'end', to_char(b.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'timeZone', l.time_zone,
+          'totalMinor', b.total_minor,
+          'currency', b.currency,
+          'declineReason', 'no_answer'
+        )
+      ),
+      concat('booking:', b.id, ':request-expired:driver')
+    from lapsed b
+    join parking_locations l on l.id = b.location_id
+    on conflict (dedupe_key) do nothing`);
   return rowCount ?? 0;
 }
 

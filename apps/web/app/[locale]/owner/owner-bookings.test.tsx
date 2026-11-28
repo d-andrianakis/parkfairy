@@ -1,5 +1,10 @@
-import { cancelListingBooking } from '@parkfairy/api-client';
-import type { OwnerListingBookings } from '@parkfairy/contracts';
+import {
+  acceptRequest,
+  cancelListingBooking,
+  declineRequest,
+  saveListingBookingMode,
+} from '@parkfairy/api-client';
+import type { OwnerBookingRequests, OwnerListingBookings } from '@parkfairy/contracts';
 import { expectNoAxeViolations } from '@parkfairy/ui/testing/axe';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,19 +12,25 @@ import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { redirect } from '@/i18n/navigation';
-import { loadOwnerBookings } from '@/lib/bookings.server';
+import { loadOwnerBookings, loadOwnerRequests } from '@/lib/bookings.server';
 import { requireSession } from '@/lib/session';
 import { routerMock } from '@/test/navigation-mock';
-import { answer, LISTING_ID } from '@/test/owner-fixtures';
+import { answer, LISTING_ID, refusal } from '@/test/owner-fixtures';
 import { renderWithProviders } from '@/test/render';
 
 import OwnerLayout from './layout';
 import OwnerBookingsPage, { generateMetadata } from './listings/[id]/bookings/page';
 
-vi.mock('@/lib/bookings.server', () => ({ loadOwnerBookings: vi.fn() }));
+vi.mock('@/lib/bookings.server', () => ({
+  loadOwnerBookings: vi.fn(),
+  loadOwnerRequests: vi.fn(),
+}));
 vi.mock('@parkfairy/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@parkfairy/api-client')>()),
   cancelListingBooking: vi.fn(),
+  acceptRequest: vi.fn(),
+  declineRequest: vi.fn(),
+  saveListingBookingMode: vi.fn(),
 }));
 vi.mock('@/lib/session', () => ({
   requireSession: vi.fn(() => Promise.resolve()),
@@ -78,6 +89,13 @@ const listing = (overrides: Partial<OwnerListingBookings> = {}): OwnerListingBoo
 const PLACE = '4100000000000_b0b0b0b0-0000-4000-8000-000000000001';
 const LATER = '4100000003600_b0b0b0b0-0000-4000-8000-000000000002';
 
+const NO_REQUESTS: OwnerBookingRequests = {
+  requests: [],
+  more: false,
+  bookingMode: 'instant',
+  canSetMode: true,
+};
+
 const show = async (
   found: Awaited<ReturnType<typeof loadOwnerBookings>>,
   query: Record<string, string> = {},
@@ -96,6 +114,163 @@ const show = async (
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // An instant listing with nothing asked for, read by its primary owner, unless a test says otherwise.
+  vi.mocked(loadOwnerRequests).mockResolvedValue(NO_REQUESTS);
+});
+
+const REQUEST_ID = 'c0c0c0c0-0000-4000-8000-000000000009';
+const waiting = (more = false): OwnerBookingRequests => ({
+  requests: [
+    {
+      id: REQUEST_ID,
+      reference: 'R3QS-T7AB',
+      spaceLabel: 'Α2',
+      start: '2026-12-10T08:00:00.000Z',
+      end: '2026-12-10T10:00:00.000Z',
+      driverName: 'Μαρία Οδηγός',
+      vehiclePlate: 'IKB1234',
+      total: { amountMinor: 800, currency: 'EUR' },
+      answerBy: '2026-12-09T09:30:00.000Z',
+    },
+  ],
+  more,
+  bookingMode: 'request',
+  canSetMode: true,
+});
+
+describe('requests to answer (5A.8)', () => {
+  it('lists each with who asks, the car and by when, and accepts with one press', async () => {
+    vi.mocked(loadOwnerRequests).mockResolvedValue(waiting());
+    vi.mocked(acceptRequest).mockResolvedValue(answer(undefined) as never);
+    const { container } = await show(listing());
+    const section = screen.getByRole('region', { name: 'Requests to answer' });
+    expect(
+      within(section).getByRole('heading', { level: 3, name: 'Request R3QS-T7AB' }),
+    ).toBeVisible();
+    expect(within(section).getByText('IKB1234')).toBeVisible();
+    expect(within(section).getByText('Answer by')).toBeVisible();
+    expect(within(section).getByText(/Dec 9/)).toBeVisible();
+    await expectNoAxeViolations(container);
+    await userEvent.click(
+      within(section).getByRole('button', { name: 'Accept request R3QS-T7AB' }),
+    );
+    expect(acceptRequest).toHaveBeenCalledWith({ path: { id: LISTING_ID, bookingId: REQUEST_ID } });
+    await waitFor(() =>
+      expect(routerMock.replace).toHaveBeenCalledWith({
+        pathname: `/owner/listings/${LISTING_ID}/bookings`,
+        query: { answered: 'R3QS-T7AB', outcome: 'accepted' },
+      }),
+    );
+  });
+
+  it('declines only with a reason from the list, which takes the focus first', async () => {
+    vi.mocked(loadOwnerRequests).mockResolvedValue(waiting());
+    vi.mocked(declineRequest).mockResolvedValue(answer(undefined) as never);
+    await show(listing());
+    await userEvent.click(screen.getByRole('button', { name: 'Decline request R3QS-T7AB' }));
+    const reason = screen.getByRole('combobox', {
+      name: 'Why are you declining request R3QS-T7AB?',
+    });
+    await waitFor(() => expect(reason).toHaveFocus());
+    expect(
+      within(reason)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Choose a reason',
+      'The space isn’t available then',
+      'The vehicle won’t fit the space',
+      'Another reason',
+    ]);
+    // No reason: said, and nothing sent.
+    await userEvent.click(screen.getByRole('button', { name: 'Decline request R3QS-T7AB' }));
+    expect(declineRequest).not.toHaveBeenCalled();
+    expect(reason).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Choose a reason to decline')).toBeVisible();
+    // The hint stays, and both are read from the field.
+    expect(reason).toHaveAccessibleDescription(
+      'The driver sees this reason. Nothing is charged. Choose a reason to decline',
+    );
+    await expectNoAxeViolations(document.body);
+    await userEvent.selectOptions(reason, 'vehicle_wont_fit');
+    await userEvent.click(screen.getByRole('button', { name: 'Decline request R3QS-T7AB' }));
+    expect(declineRequest).toHaveBeenCalledWith({
+      path: { id: LISTING_ID, bookingId: REQUEST_ID },
+      body: { reason: 'vehicle_wont_fit' },
+    });
+    await waitFor(() =>
+      expect(routerMock.replace).toHaveBeenCalledWith({
+        pathname: `/owner/listings/${LISTING_ID}/bookings`,
+        query: { answered: 'R3QS-T7AB', outcome: 'declined' },
+      }),
+    );
+  });
+
+  it('gives the focus back to Decline after Back, and translates a refusal', async () => {
+    vi.mocked(loadOwnerRequests).mockResolvedValue(waiting());
+    vi.mocked(acceptRequest).mockResolvedValue(refusal('REQUEST_NOT_OPEN') as never);
+    await show(listing());
+    await userEvent.click(screen.getByRole('button', { name: 'Decline request R3QS-T7AB' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Keep request R3QS-T7AB' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Decline request R3QS-T7AB' })).toHaveFocus(),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Accept request R3QS-T7AB' }));
+    expect(
+      await screen.findByText(/no longer waiting for an answer: it was answered, withdrawn/),
+    ).toBeVisible();
+    expect(routerMock.replace).not.toHaveBeenCalled();
+  });
+
+  it('says what was just done, in a notice that takes the focus, in both languages', async () => {
+    await show(listing(), { answered: 'R3QS-T7AB', outcome: 'declined' });
+    const heading = screen.getByRole('heading', { name: /Request R3QS-T7AB declined/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await show(listing(), { answered: 'R3QS-T7AB', outcome: 'accepted' }, 'el');
+    expect(screen.getByRole('heading', { name: /Το αίτημα R3QS-T7AB έγινε δεκτό/ })).toBeVisible();
+    // Made-up words in the query say nothing.
+    await show(listing(), { answered: '<b>x</b>', outcome: 'accepted' });
+    expect(screen.queryByRole('heading', { name: /accepted/ })).toBeNull();
+  });
+
+  it('says when none wait on a request listing, says nothing on an instant one, and says there are more', async () => {
+    await show(listing());
+    expect(screen.queryByRole('region', { name: 'Requests to answer' })).toBeNull();
+    vi.mocked(loadOwnerRequests).mockResolvedValue({ ...NO_REQUESTS, bookingMode: 'request' });
+    await show(listing());
+    expect(screen.getByText('No requests are waiting for an answer.')).toBeVisible();
+    vi.mocked(loadOwnerRequests).mockResolvedValue(waiting(true));
+    await show(listing());
+    expect(screen.getByText(/Only the 50 due soonest are shown/)).toBeVisible();
+  });
+});
+
+describe('how drivers book (5A.8, #94)', () => {
+  it('switches between instant and request, said beside the button', async () => {
+    vi.mocked(saveListingBookingMode).mockResolvedValue(answer({ mode: 'request' }) as never);
+    const { container } = await show(listing());
+    const section = screen.getByRole('region', { name: 'How drivers book' });
+    expect(within(section).getByRole('radio', { name: 'Instant booking' })).toBeChecked();
+    await userEvent.click(within(section).getByRole('radio', { name: 'Request to book' }));
+    await userEvent.click(within(section).getByRole('button', { name: 'Save' }));
+    expect(saveListingBookingMode).toHaveBeenCalledWith({
+      path: { id: LISTING_ID },
+      body: { mode: 'request' },
+    });
+    const said = await within(section).findByRole('status');
+    expect(said).toHaveTextContent('Saved: new bookings need your answer.');
+    // In the tree from the start, so screen readers read what arrives.
+    expect(said).toHaveClass('empty:sr-only');
+    expect(said).not.toHaveClass('empty:hidden');
+    expect(routerMock.refresh).toHaveBeenCalled();
+    await expectNoAxeViolations(container);
+  });
+
+  it('isn’t there for a manager, who may not switch it', async () => {
+    vi.mocked(loadOwnerRequests).mockResolvedValue({ ...NO_REQUESTS, canSetMode: false });
+    await show(listing());
+    expect(screen.queryByRole('region', { name: 'How drivers book' })).toBeNull();
+  });
 });
 
 describe('a listing’s bookings page', () => {

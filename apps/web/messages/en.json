@@ -114,7 +114,9 @@
     "vehicleHeight": "Height (cm)",
     "vehicleLength": "Length (cm)",
     "vehicleWidth": "Width (cm)",
-    "vehicle": "Vehicle size"
+    "vehicle": "Vehicle size",
+    "bookingHeading": "How you book",
+    "instantOnly": "Instant booking only"
   },
   "Search": {
     "metaTitle": "Search for parking",
@@ -205,7 +207,10 @@
     "bookBelow": "Choose your space to book it.",
     "moreFreeSpaces": "{count, plural, one {and # more free space} other {and # more free spaces}}",
     "releasedTitle": "You let the space go",
-    "releasedLead": "It isn’t kept for you any more. Choose a space below, or other times."
+    "releasedLead": "It isn’t kept for you any more. Choose a space below, or other times.",
+    "requestBadge": "Request to book",
+    "requestHeading": "Request to book",
+    "requestNote": "The owner accepts or declines each booking within {hours, plural, one {# hour} other {# hours}}, and always before the stay starts. Your card is only charged if they accept."
   },
   "Features": {
     "label": "Features",
@@ -405,7 +410,8 @@
     "untilBeforeFrom": "“Until” must be after “From”",
     "sizeHeightInvalid": "Enter a height from {min} to {max} cm",
     "sizeLengthInvalid": "Enter a length from {min} to {max} cm",
-    "sizeWidthInvalid": "Enter a width from {min} to {max} cm"
+    "sizeWidthInvalid": "Enter a width from {min} to {max} cm",
+    "declineReasonRequired": "Choose a reason to decline"
   },
   "Forms": {
     "invalidSummary": "{count, plural, one {# field needs your attention} other {# fields need your attention}}",
@@ -1076,7 +1082,10 @@
       "IMPORT_LIMIT": "This space has reached the limit of calendars. Remove one first.",
       "IMPORT_EXISTS": "That calendar is already brought in for this space.",
       "SYNC_TOO_SOON": "It was checked a moment ago. Try again in a few minutes.",
-      "IMPORT_ACCOUNT_LIMIT": "You’ve brought in as many calendars as one account can. Remove one you no longer use first."
+      "IMPORT_ACCOUNT_LIMIT": "You’ve brought in as many calendars as one account can. Remove one you no longer use first.",
+      "REQUEST_NOT_OPEN": "This request is no longer waiting for an answer: it was answered, withdrawn or has expired.",
+      "LISTING_CLOSED": "The parking is closed for this stay now, so it can’t be accepted. Decline it instead.",
+      "SPACE_TAKEN": "The space is no longer free for this stay, so it can’t be accepted. Decline it instead."
     },
     "bookings": {
       "metaTitle": "Bookings for “{name}”",
@@ -1397,6 +1406,40 @@
       "closures": "Closures and special hours",
       "untitled": "Unnamed listing",
       "calendarSync": "Space calendars"
+    },
+    "requests": {
+      "heading": "Requests to answer",
+      "empty": "No requests are waiting for an answer.",
+      "cardTitle": "Request {reference}",
+      "answerBy": "Answer by",
+      "accept": "Accept request {reference}",
+      "accepting": "Accepting…",
+      "decline": "Decline request {reference}",
+      "declineConfirm": "Decline request {reference}",
+      "declining": "Declining…",
+      "back": "Keep request {reference}",
+      "reasonLabel": "Why are you declining request {reference}?",
+      "reasonPick": "Choose a reason",
+      "reasonHint": "The driver sees this reason. Nothing is charged.",
+      "reasonMissing": "Choose a reason to decline",
+      "reasons": {
+        "space_unavailable": "The space isn’t available then",
+        "vehicle_wont_fit": "The vehicle won’t fit the space",
+        "other": "Another reason"
+      },
+      "answered": "{outcome, select, accepted {Request {reference} accepted: the driver is charged and the booking confirmed} other {Request {reference} declined: nothing is charged}}",
+      "more": "Only the {limit} due soonest are shown. Answer these to see the rest."
+    },
+    "bookingMode": {
+      "heading": "How drivers book",
+      "legend": "How drivers book this parking",
+      "instant": "Instant booking",
+      "instantHint": "Drivers book and pay at once.",
+      "request": "Request to book",
+      "requestHint": "You accept or decline each booking within {hours, plural, one {# hour} other {# hours}}, and always before it starts. The driver’s card is held, and charged only if you accept.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "{mode, select, request {Saved: new bookings need your answer.} other {Saved: drivers book at once.}} Requests already waiting still need an answer."
     }
   },
   "BookSpace": {
@@ -1433,7 +1476,10 @@
     "OCCUPIED_REPORTED": "You’ve already told us about this booking. Refresh the page to see what we did.",
     "OCCUPIED_NEEDS_SUPPORT": "We can’t resolve this automatically. Please contact Parkfairy support.",
     "EXTENSION_NOT_ALLOWED": "A stay can be extended only while it is under way.",
-    "EXTENSION_EXISTS": "This stay has already been extended. To stay longer still, open the extension’s page and extend from there."
+    "EXTENSION_EXISTS": "This stay has already been extended. To stay longer still, open the extension’s page and extend from there.",
+    "REQUEST_TOO_SOON": "This parking takes requests, and the owner needs at least {minutes, plural, one {# minute} other {# minutes}} to answer. Choose a later start.",
+    "REQUEST_LIMIT": "You already have {max, plural, one {# request} other {# requests}} waiting for an answer. Wait for one, or withdraw one, before asking again.",
+    "REQUEST_NOT_OPEN": "This request is no longer waiting for an answer."
   },
   "Booking": {
     "metaTitle": "Your booking",
@@ -1444,7 +1490,10 @@
       "cancelled": "Cancelled booking",
       "released": "Space released",
       "processing": "Payment in progress",
-      "refunded": "Not booked"
+      "refunded": "Not booked",
+      "requested": "Your booking request",
+      "declined": "Request not accepted",
+      "withdrawn": "Request withdrawn"
     },
     "status": {
       "held": "Held for you",
@@ -1453,7 +1502,10 @@
       "cancelled": "Cancelled",
       "released": "Released",
       "processing": "Paying",
-      "refunded": "Refunded"
+      "refunded": "Refunded",
+      "requested": "Waiting for the owner",
+      "declined": "Not accepted",
+      "withdrawn": "Withdrawn"
     },
     "parking": "Parking",
     "address": "Address",
@@ -1557,7 +1609,28 @@
     "vehicleChosen": "The owner will see this plate: {plate}.",
     "saveVehicle": "Save this vehicle for next time",
     "changeVehicle": "Change the vehicle",
-    "openPass": "Open the booking pass"
+    "openPass": "Open the booking pass",
+    "requestSent": "Request sent",
+    "requestSentLead": "We’ve told the owner. You’ll get an email when they answer.",
+    "withdrawnNotice": "Request withdrawn",
+    "requestHold": "This parking takes requests: the owner answers within {hours, plural, one {# hour} other {# hours}}, and always before your stay starts. {checkout, select, payment {The amount is only held on your card now, and taken if they accept.} other {Nothing is charged here.}}",
+    "requestedLead": "The owner has until {time} (Greek time) to answer. {checkout, select, payment {{amount} is held on your card, and taken only if they accept.} other {Nothing is charged here.}}",
+    "declinedLead": "{reason, select, space_unavailable {The owner couldn’t accept your request: the space isn’t available then.} vehicle_wont_fit {The owner couldn’t accept your request: your vehicle won’t fit the space.} no_answer {The owner didn’t answer your request in time.} listing_unavailable {This parking no longer takes bookings, so your request couldn’t be accepted.} other {The owner couldn’t accept your request.}}",
+    "notCharged": "Your card wasn’t charged. The hold on it is released, though it can take a few days to disappear from your card or bank statement.",
+    "findAnother": "Find another space",
+    "withdrawnLead": "You withdrew this request. {checkout, select, payment {Your card wasn’t charged, and the hold on it is released.} other {Nothing was charged.}}",
+    "continueToRequest": "Continue to send the request",
+    "sendRequest": "Send request",
+    "sendingRequest": "Sending the request…",
+    "requestPaymentHeading": "Hold the amount on your card",
+    "requestPaymentLead": "{amount} is held on your card now and taken only if the owner accepts. If they don’t, the hold is released.",
+    "authorize": "Hold {amount} and send request",
+    "withdraw": "Withdraw request",
+    "withdrawQuestion": "Withdraw this request? The owner can no longer accept it, and nothing is charged.",
+    "withdrawConfirm": "Yes, withdraw it",
+    "withdrawing": "Withdrawing…",
+    "withdrawKeep": "Keep the request",
+    "authorizing": "Holding the amount…"
   },
   "Bookings": {
     "metaTitle": "Your bookings",

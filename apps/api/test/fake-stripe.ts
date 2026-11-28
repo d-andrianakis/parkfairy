@@ -25,6 +25,10 @@ export function fakeStripe() {
   const accountsByOwner = new Map<string, string>();
   const intents = new Map<string, PaymentState>();
   const intentsByBooking = new Map<string, string>();
+  /** How each PaymentIntent takes its money: at once, or on capture (a request, 5A.8). */
+  const captureOf = new Map<string, 'automatic' | 'manual'>();
+  /** The captures asked for, by booking: Stripe's idempotency key. */
+  const captures: string[] = [];
   const refunds: string[] = [];
   /** A cancellation's refund per booking: its id and amount. */
   const cancellationRefunds = new Map<
@@ -64,7 +68,7 @@ export function fakeStripe() {
       Promise.resolve(`https://connect.stripe.com/express/${id}/login`),
     ),
     createPayment: vi.fn<PaymentsGateway['createPayment']>(
-      ({ bookingId, amountMinor, currency }) => {
+      ({ bookingId, amountMinor, currency, capture = 'automatic' }) => {
         const known = intentsByBooking.get(bookingId);
         if (known) return Promise.resolve(intents.get(known) as PaymentState);
         const id = `pi_${(++next).toString().padStart(6, '0')}Fake`;
@@ -74,6 +78,7 @@ export function fakeStripe() {
           status: 'pending',
           amountMinor,
           receivedMinor: 0,
+          capturableMinor: 0,
           refundedMinor: 0,
           chargeId: null,
           currency,
@@ -81,9 +86,28 @@ export function fakeStripe() {
         };
         intents.set(id, state);
         intentsByBooking.set(bookingId, id);
+        captureOf.set(id, capture);
         return Promise.resolve(state);
       },
     ),
+    capturePayment: vi.fn<PaymentsGateway['capturePayment']>((id, bookingId) => {
+      const state = intents.get(id);
+      if (!state) {
+        return Promise.reject(new PaymentProviderError('invalid_request_error resource_missing'));
+      }
+      // As the gateway: captured, called off or lapsed meanwhile, it comes back as it is.
+      if (state.status !== 'authorized') return Promise.resolve({ ...state });
+      if (!captures.includes(bookingId)) captures.push(bookingId);
+      const captured: PaymentState = {
+        ...state,
+        status: 'succeeded',
+        receivedMinor: state.capturableMinor,
+        capturableMinor: 0,
+        chargeId: `ch_${id.slice(3)}`,
+      };
+      intents.set(id, captured);
+      return Promise.resolve({ ...captured });
+    }),
     payment: vi.fn<PaymentsGateway['payment']>((id) => {
       const state = intents.get(id);
       if (!state) {
@@ -182,9 +206,12 @@ export function fakeStripe() {
       if (!state) {
         return Promise.reject(new PaymentProviderError('invalid_request_error resource_missing'));
       }
-      // As the gateway: one paid (or being paid) meanwhile is left as it is.
-      if (state.status !== 'pending') return Promise.resolve({ ...state });
-      const canceled = { ...state, status: 'canceled' as const };
+      // As the gateway: one paid (or being paid) meanwhile is left as it is. An authorisation is
+      // called off as Stripe does (5A.8): the hold on the card goes.
+      if (state.status !== 'pending' && state.status !== 'authorized') {
+        return Promise.resolve({ ...state });
+      }
+      const canceled = { ...state, status: 'canceled' as const, capturableMinor: 0 };
       intents.set(id, canceled);
       return Promise.resolve({ ...canceled });
     }),
@@ -259,11 +286,22 @@ export function fakeStripe() {
       }
       return made.id;
     },
-    /** What the driver's bank and card did: the PaymentIntent moves on; paid, all of it in. */
+    captureOf,
+    captures,
+    /**
+     * What the driver's bank and card did: the PaymentIntent moves on; paid, all of it in. A
+     * request's (manual capture, 5A.8) is `authorized` instead, all of it held on the card.
+     */
     setPayment(id: string, change: Partial<PaymentState>) {
       const state = intents.get(id);
       if (!state) throw new Error(`No PaymentIntent ${id}`);
+      if (change.status === 'succeeded' && captureOf.get(id) === 'manual') {
+        change = { ...change, status: 'authorized' };
+      }
       const next = { ...state, ...change };
+      if (change.status === 'authorized' && change.capturableMinor === undefined) {
+        next.capturableMinor = next.amountMinor;
+      }
       if (change.status === 'succeeded' && change.receivedMinor === undefined) {
         next.receivedMinor = next.amountMinor;
       }
@@ -281,6 +319,7 @@ export function fakeStripe() {
         status: 'succeeded',
         amountMinor: 999,
         receivedMinor: 999,
+        capturableMinor: 0,
         refundedMinor: 0,
         chargeId: `ch_${id.slice(3)}`,
         currency: 'EUR',

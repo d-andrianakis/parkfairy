@@ -10,6 +10,7 @@ import {
   getCalendar,
   getEarnings,
   getListingBookings,
+  getListingRequests,
   getMyBooking,
   getMyBookings,
   getMyExtensionOptions,
@@ -19,6 +20,7 @@ import {
   isMyFavourite,
   listOwnerBookings,
   type OwnerBookingList,
+  type OwnerBookingRequests,
   type OwnerCalendar,
   type OwnerEarnings,
   type OwnerListingBookings,
@@ -99,6 +101,22 @@ export const loadOwnerBookings = cache(
         ...(await asVisitor()),
         path: { id },
         query: { ...(after ? { after } : {}), ...(before ? { before } : {}) },
+      });
+      if (data) return data;
+      return response?.status === 404 ? 'not-found' : 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  },
+);
+
+/** A listing's requests waiting for an answer (5A.8), to its owners and managers. */
+export const loadOwnerRequests = cache(
+  async (id: string): Promise<Loaded<OwnerBookingRequests>> => {
+    try {
+      const { data, response } = await getListingRequests({
+        ...(await asVisitor()),
+        path: { id },
       });
       if (data) return data;
       return response?.status === 404 ? 'not-found' : 'unavailable';

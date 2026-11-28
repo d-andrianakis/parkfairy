@@ -63,6 +63,24 @@ beforeEach(() => {
 });
 
 describe('ConfirmBooking', () => {
+  it('sends a request on a request listing, in both languages (5A.8)', async () => {
+    confirm.mockResolvedValue(answer({ id: ID, status: 'requested' }) as never);
+    const { unmount } = renderInSubtree(
+      <ConfirmBooking id={ID} chooseAgainHref={AGAIN} space="Α1" spaceLocale="el" request />,
+    );
+    await userEvent.type(plate(), 'ικβ 1234');
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await waitFor(() =>
+      expect(routerMock.replace).toHaveBeenCalledWith(`/bookings/${ID}?done=confirmed`),
+    );
+    unmount();
+    renderInSubtree(
+      <ConfirmBooking id={ID} chooseAgainHref={AGAIN} space="Α1" spaceLocale="el" request />,
+      { locale: 'el' },
+    );
+    expect(screen.getByRole('button', { name: 'Αποστολή αιτήματος' })).toBeVisible();
+  });
+
   it('asks for the car, says why, and keeps the focus on the field', async () => {
     const { container } = show();
     expect(plate()).toHaveAccessibleDescription(/IKB-1234/);

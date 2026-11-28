@@ -45,6 +45,7 @@ vi.mock('next-intl/server', async () => {
 const ID = 'b0b0b0b0-0000-4000-8000-000000000001';
 const confirmed = (overrides: Partial<Booking> = {}): Booking => ({
   id: ID,
+  request: null,
   reference: 'K7M4-Q2ZD',
   status: 'confirmed',
   listing: {

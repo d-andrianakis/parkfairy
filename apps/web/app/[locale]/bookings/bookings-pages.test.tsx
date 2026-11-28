@@ -1,6 +1,6 @@
 import type { Booking, BookingExtension, BookingList } from '@parkfairy/contracts';
 import { expectNoAxeViolations } from '@parkfairy/ui/testing/axe';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { notFound } from 'next/navigation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +44,7 @@ vi.mock('next-intl/server', async () => {
 const ID = 'b0b0b0b0-0000-4000-8000-000000000001';
 const booking = (overrides: Partial<Booking> = {}): Booking => ({
   id: ID,
+  request: null,
   arrivalInstructions: null,
   arrivalInstructionsFrom: null,
   occupied: null,
@@ -338,6 +339,129 @@ describe('a booking’s page', () => {
       searchParams: Promise.resolve({}),
     });
     expect(metadata.title).toBe('Your booking');
+  });
+});
+
+describe('a booking’s page: request-to-book (5A.8)', () => {
+  const asked = (overrides: Partial<Booking> = {}) =>
+    booking({
+      status: 'requested',
+      vehiclePlate: 'IKB1234',
+      checkout: 'payment',
+      payment: 'authorized',
+      // 11:30 on the 9th, Athens time.
+      holdExpiresAt: '2099-12-09T09:30:00.000Z',
+      request: { answerBy: '2099-12-09T09:30:00.000Z', answeredAt: null, declineReason: null },
+      ...overrides,
+    });
+
+  it('says before the card that the owner answers, and the press sends a request', async () => {
+    await showBooking(
+      booking({ request: { answerBy: null, answeredAt: null, declineReason: null } }),
+    );
+    expect(document.body).toHaveTextContent(
+      /This parking takes requests: the owner answers within 24 hours/,
+    );
+    expect(document.body).toHaveTextContent('Nothing is charged here.');
+    expect(screen.getByRole('button', { name: 'Send request' })).toBeVisible();
+  });
+
+  it('says while it waits by when the owner answers and what is held, with a way to withdraw', async () => {
+    const { container } = await showBooking(asked());
+    expect(screen.getByRole('heading', { level: 1, name: 'Your booking request' })).toBeVisible();
+    expect(screen.getByText('Waiting for the owner')).toBeInTheDocument();
+    expect(document.body).toHaveTextContent(
+      /The owner has until .*Dec 9.*11:30 AM \(Greek time\) to answer/,
+    );
+    expect(document.body).toHaveTextContent(
+      '€4.00 is held on your card, and taken only if they accept.',
+    );
+    expect(screen.getByRole('button', { name: 'Withdraw request' })).toBeVisible();
+    // Not a booking yet: no pass, no cancel by the terms.
+    expect(screen.queryByRole('link', { name: /pass/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it('says the deadline on a 24-hour clock in Greek, in Greek time', async () => {
+    await showBooking(asked(), undefined, 'el');
+    expect(document.body).toHaveTextContent(/θα απαντήσει έως .*11:30 \(ώρα Ελλάδας\)/);
+    expect(document.body).not.toHaveTextContent(/π\.μ\./);
+  });
+
+  it('says the deadline across the spring clock change in summer time (Athens, UTC+3)', async () => {
+    // 07:00 UTC on 28 March 2100 is 10:00 in Athens, the clocks having gone forward that night.
+    await showBooking(
+      asked({
+        request: { answerBy: '2100-03-28T07:00:00.000Z', answeredAt: null, declineReason: null },
+      }),
+    );
+    expect(document.body).toHaveTextContent(/10:00 AM \(Greek time\)/);
+  });
+
+  it('announces a request just sent, with the focus', async () => {
+    await showBooking(asked(), 'paid');
+    const heading = screen.getByRole('heading', { name: 'Request sent' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(document.body).toHaveTextContent('You’ll get an email when they answer.');
+  });
+
+  it('says why it was declined, that nothing was charged, and leads on', async () => {
+    await showBooking(
+      asked({
+        status: 'declined',
+        vehiclePlate: null,
+        payment: 'canceled',
+        request: {
+          answerBy: null,
+          answeredAt: '2099-12-08T10:00:00.000Z',
+          declineReason: 'vehicle_wont_fit',
+        },
+      }),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Request not accepted' })).toBeVisible();
+    expect(document.body).toHaveTextContent('your vehicle won’t fit the space');
+    expect(document.body).toHaveTextContent('Your card wasn’t charged.');
+    expect(screen.getByRole('link', { name: 'Find another space' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/en/parking/ermou-garage?'),
+    );
+  });
+
+  it('says a request nobody answered in time as that, in Greek too', async () => {
+    const lapsed = asked({
+      status: 'declined',
+      vehiclePlate: null,
+      request: { answerBy: null, answeredAt: null, declineReason: 'no_answer' },
+    });
+    const { unmount } = await showBooking(lapsed);
+    expect(document.body).toHaveTextContent('The owner didn’t answer your request in time.');
+    unmount();
+    await showBooking(lapsed, undefined, 'el');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Το αίτημα δεν έγινε δεκτό' }),
+    ).toBeVisible();
+    expect(document.body).toHaveTextContent('Ο ιδιοκτήτης δεν απάντησε εγκαίρως στο αίτημά σας.');
+  });
+
+  it('says a withdrawn request as withdrawn, not as a space let go', async () => {
+    await showBooking(
+      asked({ status: 'released', vehiclePlate: null, payment: 'canceled' }),
+      'cancelled',
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Request withdrawn' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Request withdrawn', level: 2 })).toBeVisible();
+    expect(document.body).toHaveTextContent('You withdrew this request.');
+    expect(document.body).not.toHaveTextContent('You let this space go');
+  });
+
+  it('names the tab for a request', async () => {
+    vi.mocked(loadBooking).mockResolvedValue(asked());
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ locale: 'en', id: ID }),
+      searchParams: Promise.resolve({}),
+    });
+    expect(metadata.title).toBe('Your booking request');
   });
 });
 

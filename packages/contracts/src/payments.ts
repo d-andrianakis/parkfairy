@@ -26,9 +26,12 @@ export type CheckoutKind = z.infer<typeof CheckoutKindSchema>;
  * a refund that failed half way is finished, and nothing confirms the booking meanwhile);
  * `refunded`: all of it went back (a late payment for a space taken meanwhile, decision #3);
  * `canceled`: never paid, and called off at Stripe once its hold lapsed, so it can't be now.
+ * `authorized`: a request's card authorisation (5A.8), the money held on the card and not taken
+ * until the owners accept; called off (`canceled`) if they don't.
  */
 export const PAYMENT_STATUSES = [
   'pending',
+  'authorized',
   'processing',
   'succeeded',
   'refunding',

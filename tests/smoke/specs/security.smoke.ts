@@ -180,6 +180,9 @@ test.describe('signed in', () => {
       [`/api/v1/bookings/${id}/extension`, { minutes: 60 }],
       [`/api/v1/owner/listings/${id}/bookings/${id}/cancel`, {}],
       [`/api/v1/owner/listings/${id}/bookings/${id}/overstay`, { note: 'A grey Fiat.' }],
+      // Answering requests (5A.8).
+      [`/api/v1/owner/listings/${id}/requests/${id}/accept`, {}],
+      [`/api/v1/owner/listings/${id}/requests/${id}/decline`, { reason: 'other' }],
       // Paying, and setting up payouts (Phase 4).
       [`/api/v1/bookings/${id}/payment`, { vehiclePlate: 'IKB1234' }],
       [`/api/v1/bookings/${id}/payment/settle`, {}],
@@ -191,6 +194,13 @@ test.describe('signed in', () => {
       expect(response.status(), path).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'INVALID_ORIGIN' });
     }
+    // Switching a listing to requests (5A.8).
+    const mode = await page.request.put(`/api/v1/owner/listings/${id}/booking-mode`, {
+      headers,
+      data: { mode: 'request' },
+    });
+    expect(mode.status()).toBe(403);
+    expect(await mode.json()).toMatchObject({ code: 'INVALID_ORIGIN' });
   });
 
   test('saved vehicles and favourites cannot be changed from another site', async ({ page }) => {

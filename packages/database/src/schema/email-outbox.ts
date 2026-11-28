@@ -21,6 +21,12 @@ export const OUTBOX_EMAIL_KINDS = [
   'booking-confirmed',
   'booking-cancelled',
   'booking-payment-refunded',
+  // Request-to-book (5A.8): to the driver, the request sent, declined (by an owner or for want of an
+  // answer); to each who runs the listing, a request to answer.
+  'booking-request-sent',
+  'booking-request-declined',
+  'booking-request-expired',
+  'booking-requested',
   // To the driver, a reminder: shortly before the stay starts, and shortly before it ends (5A.3).
   'booking-starting-soon',
   'booking-ending-soon',
@@ -84,6 +90,9 @@ export interface OutboxBooking {
   /** Occupied-space emails (5A.4): which way it went, and the space that was taken. */
   occupiedOutcome?: 'moved' | 'refunded';
   occupiedSpaceLabel?: string;
+  /** Requests (5A.8): until when the owners may answer, and why one was declined. */
+  answerBy?: string;
+  declineReason?: string;
 }
 
 /** What the templates may show. `listingName` is the owner's own text, about their own listing. */

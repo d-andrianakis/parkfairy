@@ -68,6 +68,7 @@ const listingColumns = {
   hasCctv: listing.hasCctv,
   isLit: listing.isLit,
   isGated: listing.isGated,
+  bookingMode: listing.bookingMode,
 };
 
 type FeatureFlags = Record<ParkingFeature, boolean>;
@@ -371,6 +372,8 @@ export class ParkingService {
     const filter = spaceFilterOf(query);
     // Security is the listing's, so it is plain columns, all of which must be there.
     const secured = (query.security ?? []).map((feature) => eq(SECURITY_COLUMNS[feature], true));
+    // Only listings that book at once (5A.8, #97).
+    if (query.instant === 'true') secured.push(eq(listing.bookingMode, 'instant'));
     // A day either side, so the window's local days are covered in any zone.
     const firstDay = addDays(utcDay(window.start), -1);
     const lastDay = addDays(utcDay(window.end), 1);

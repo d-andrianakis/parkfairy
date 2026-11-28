@@ -188,6 +188,11 @@ export const ParkingSearchQuerySchema = z
     vehicleHeightCm: vehicleSize('height'),
     vehicleLengthCm: vehicleSize('length'),
     vehicleWidthCm: vehicleSize('width'),
+    /** Only listings that book at once, not on request (5A.8, #97). */
+    instant: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.enum(['true'], message('invalid')).optional(),
+    ),
   })
   .superRefine((query, ctx) => {
     const hasPosition = query.latitude !== undefined && query.longitude !== undefined;
@@ -232,6 +237,13 @@ export function photoUrl(key: string, width: (typeof PHOTO_WIDTHS)[number]): str
   return `/api/v1/media/photos/${key}/${width}.webp`;
 }
 
+/** How a listing takes bookings: at once, or once its owners accept (#94). */
+export const BOOKING_MODES = ['instant', 'request'] as const;
+export const BookingModeSchema = z
+  .enum(BOOKING_MODES, message('invalid'))
+  .register(contractsRegistry, { id: 'BookingMode' });
+export type BookingMode = z.infer<typeof BookingModeSchema>;
+
 export const ParkingListingSummarySchema = z
   .object({
     slug: z.string(),
@@ -251,6 +263,8 @@ export const ParkingListingSummarySchema = z
     security: z.array(SecurityFeatureSchema),
     spaceCount: z.int().nonnegative(),
     coverPhoto: ListingPhotoSchema.nullable(),
+    /** Booked at once, or on the owners' answer within a day (5A.8, #97). */
+    bookingMode: BookingModeSchema,
   })
   .register(contractsRegistry, { id: 'ParkingListingSummary' });
 export type ParkingListingSummary = z.infer<typeof ParkingListingSummarySchema>;

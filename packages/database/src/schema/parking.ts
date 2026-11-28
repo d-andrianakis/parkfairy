@@ -10,7 +10,9 @@ import {
   AREA_IDS,
   type AreaId,
   BOOKING_GAPS,
+  BOOKING_MODES,
   BOOKING_STEP_MINUTES,
+  type BookingMode,
   CANCELLATION_POLICIES,
   type CancellationPolicy,
   CURRENCIES,
@@ -130,6 +132,11 @@ export const parkingLocations = pgTable(
     /** Minutes kept free after a booking on the same space (decision #10). */
     bookingGapMinutes: smallint('booking_gap_minutes').notNull().default(0),
     cancellationPolicy: text('cancellation_policy').$type<CancellationPolicy>(),
+    /**
+     * Booked at once, or on request: the owners accept or decline within a day (5A.8, #94). The
+     * owners switch it at any status, unreviewed; each booking keeps what it was held under.
+     */
+    bookingMode: text('booking_mode').$type<BookingMode>().notNull().default('instant'),
     /** DAC7 asks for it where one exists (ΚΑΕΚ in Greece). */
     landRegistrationNumber: text('land_registration_number'),
     status: text('status').$type<ListingStatus>().notNull().default('draft'),
@@ -162,6 +169,10 @@ export const parkingLocations = pgTable(
     check(
       'parking_locations_booking_gap_check',
       sql`${t.bookingGapMinutes} in (${sql.raw(BOOKING_GAPS.join(', '))})`,
+    ),
+    check(
+      'parking_locations_booking_mode_check',
+      sql`${t.bookingMode} in (${sqlList(BOOKING_MODES)})`,
     ),
     check(
       'parking_locations_cancellation_policy_check',

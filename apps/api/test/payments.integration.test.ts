@@ -510,6 +510,8 @@ describe('payments (Stripe in test mode, faked: decision #47)', () => {
         reference: held.reference,
         amountMinor: held.total.amountMinor,
         currency: 'EUR',
+        // Taken at once: an instant listing's booking, not a request (5A.8).
+        capture: 'automatic',
       });
       const stored = await row(held.id);
       expect(stored).toMatchObject({

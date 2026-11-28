@@ -25,6 +25,26 @@ beforeEach(() => {
 });
 
 describe('CancelBooking', () => {
+  it('withdraws a request on the second press, with nothing to agree to (5A.8)', async () => {
+    cancel.mockResolvedValue(answer({ id: ID, status: 'released' }) as never);
+    const { container } = renderInSubtree(<CancelBooking id={ID} refund={euros(800)} withdraw />);
+    await userEvent.click(screen.getByRole('button', { name: 'Withdraw request' }));
+    expect(
+      screen.getByText(/Withdraw this request\? The owner can no longer accept it/),
+    ).toHaveFocus();
+    await expectNoAxeViolations(container);
+    await userEvent.click(screen.getByRole('button', { name: 'Keep the request' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Withdraw request' })).toHaveFocus(),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Withdraw request' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, withdraw it' }));
+    expect(cancel).toHaveBeenCalledWith({ path: { id: ID }, body: { withdraw: true } });
+    await waitFor(() =>
+      expect(routerMock.replace).toHaveBeenCalledWith(`/bookings/${ID}?done=cancelled`),
+    );
+  });
+
   it('asks first, saying what comes back, and puts the question in focus', async () => {
     const { container } = renderInSubtree(<CancelBooking id={ID} refund={euros(800)} />);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel booking' }));

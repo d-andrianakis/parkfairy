@@ -40,10 +40,19 @@ import {
   normalizeVehiclePlate,
   OCCUPIED_CLAIMS_DAYS,
   OCCUPIED_REFUNDS_PER_DRIVER,
+  OPEN_REQUESTS_MAX,
+  OWNER_REQUESTS_LIMIT,
+  type OwnerBookingDeclineInput,
+  type OwnerBookingRequests,
+  OwnerBookingRequestsSchema,
   type OwnerBookingsQuery,
   type OwnerListingBookings,
   OwnerListingBookingsSchema,
   parseBookingsCursor,
+  REQUEST_ACCEPT_CLAIM_MINUTES,
+  REQUEST_ANSWER_HOURS,
+  REQUEST_MIN_ANSWER_MINUTES,
+  requestLeadIsEnough,
   vehicleFitsSpace,
   writeIcs,
 } from '@parkfairy/contracts';
@@ -52,10 +61,12 @@ import {
   type Database,
   enterCharge,
   heldByDispute,
+  lapseUnansweredRequests,
   type OutboxBooking,
   ownedByUser,
   payableListing,
   recordCancelRefund,
+  recordPaymentCanceled,
   recordRefundFailed,
   recordUnbookedRefund,
   runsListing,
@@ -154,6 +165,7 @@ const bookableColumns = {
   currency: listing.currency,
   bookingGapMinutes: listing.bookingGapMinutes,
   cancellationPolicy: listing.cancellationPolicy,
+  bookingMode: listing.bookingMode,
   ownerUserId: profile.userId,
 };
 
@@ -297,6 +309,14 @@ function viewOf(
       extras !== undefined && canExtendStay(row, now) && extras.extension?.status !== 'confirmed',
     extension: extras?.extension ?? null,
     continues: extras?.continues ?? null,
+    request: row.isRequest
+      ? {
+          // While it waits, `hold_expires_at` is the owners' deadline; before that, the hold's.
+          answerBy: row.status === 'requested' ? row.holdExpiresAt.toISOString() : null,
+          answeredAt: row.answeredAt?.toISOString() ?? null,
+          declineReason: row.declineReason,
+        }
+      : null,
   });
 }
 
@@ -332,7 +352,48 @@ function outboxBooking(row: BookingRow, info: ListingInfo): OutboxBooking {
     ...(row.occupiedOutcome === null || row.occupiedFromSpaceLabel === null
       ? {}
       : { occupiedOutcome: row.occupiedOutcome, occupiedSpaceLabel: row.occupiedFromSpaceLabel }),
+    ...(row.status === 'requested' ? { answerBy: row.holdExpiresAt.toISOString() } : {}),
+    ...(row.declineReason === null ? {} : { declineReason: row.declineReason }),
   };
+}
+
+/** A request's deadline for an answer, on the database's clock: a day, never past the start (5A.8). */
+const answerDeadline = sql`least(now() + make_interval(hours => ${REQUEST_ANSWER_HOURS}), ${booking.startsAt})`;
+
+/**
+ * The driver's requests still waiting, other than `except`, against OPEN_REQUESTS_MAX (5A.8). One
+ * hold per driver at a time means at most one more can become a request while this is read.
+ */
+/**
+ * An owner's acceptance is under way (5A.8): `acceptRequest` claims the request (`answered_at` set
+ * while still `requested`) before Stripe takes the money, for REQUEST_ACCEPT_CLAIM_MINUTES. A decline,
+ * a withdrawal or the lapse sweep meanwhile would only make the capture a refund (review 5A.8).
+ */
+function acceptedJustNow(row: BookingRow, now: Date): boolean {
+  return (
+    row.status === 'requested' &&
+    row.answeredAt !== null &&
+    now.getTime() - row.answeredAt.getTime() < REQUEST_ACCEPT_CLAIM_MINUTES * 60_000
+  );
+}
+
+async function assertRequestRoom(tx: Transaction, userId: string, except?: string): Promise<void> {
+  // One driver's requests counted one transaction at a time (security review 5A.8): authorisations of
+  // several old holds landing at once, each under its own listing's lock, would otherwise each count
+  // the others as not there yet. Held to the transaction's end; nothing waits on it the other way.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`booking-requests:${userId}`}))`);
+  const [row] = await tx
+    .select({ open: sql<number>`count(*)::int` })
+    .from(booking)
+    .where(
+      and(
+        eq(booking.userId, userId),
+        eq(booking.status, 'requested'),
+        gt(booking.holdExpiresAt, sql`now()`),
+        except ? ne(booking.id, except) : undefined,
+      ),
+    );
+  if ((row?.open ?? 0) >= OPEN_REQUESTS_MAX) throw conflict('REQUEST_LIMIT');
 }
 
 /**
@@ -345,6 +406,8 @@ function outboxBooking(row: BookingRow, info: ListingInfo): OutboxBooking {
  * The driver's own are waited for, as a plain update would.
  */
 async function clearForHold(tx: Transaction, userId: string, spaceId: string) {
+  // Requests on the space nobody answered in time (5A.8), declined as the sweep does, driver told.
+  await lapseUnansweredRequests(tx, undefined, spaceId);
   await tx.execute(sql`with released as (
       update ${booking} set status = 'released', updated_at = now()
       where user_id = ${userId} and status = 'held'
@@ -545,6 +608,13 @@ export class BookingsService {
     if (this.payments && !row.payable) throw conflict('BOOKING_UNAVAILABLE');
     const { spot } = row;
     if (!spot) throw notFound('SPACE_NOT_FOUND');
+    // A request listing (5A.8): the owners need time to answer, and a driver may have only a few
+    // waiting at once. What the listing is now decides it, and the hold keeps it.
+    const asRequest = row.bookingMode === 'request';
+    if (asRequest) {
+      if (!requestLeadIsEnough(new Date(), stay.start)) throw conflict('REQUEST_TOO_SOON');
+      await assertRequestRoom(tx, userId);
+    }
     const { prices } = await this.assertOpen(tx, row, stay, { prices: true });
     await this.assertNotBlocked(tx, row.id, spot.id, stay, row.bookingGapMinutes);
     // The car it is for, if the driver said: refused here, not after they have typed and paid.
@@ -581,6 +651,7 @@ export class BookingsService {
         status: 'held',
         // The database's clock, which every `hold_expires_at > now()` reads.
         holdExpiresAt: sql`now() + make_interval(mins => ${HOLD_MINUTES})`,
+        isRequest: asRequest,
         totalMinor,
         currency: row.currency,
         // Every listing sent in has a policy; one without gets the driver's best terms.
@@ -720,6 +791,18 @@ export class BookingsService {
           current.spaceId,
           current.continuesBookingId,
         );
+        // A request (5A.8) waits for the owners instead, as a paid one would.
+        if (current.isRequest) {
+          await assertRequestRoom(tx, userId, current.id);
+          const [requested] = await tx
+            .update(booking)
+            .set({ status: 'requested', ...car, holdExpiresAt: answerDeadline })
+            .where(eq(booking.id, id))
+            .returning();
+          if (!requested) throw notFound('BOOKING_NOT_FOUND');
+          await this.queueRequestEmails(tx, requested, row);
+          return this.view(requested, row, now);
+        }
         const [confirmed] = await tx
           .update(booking)
           .set({ status: 'confirmed', ...car, confirmedAt: now })
@@ -754,10 +837,70 @@ export class BookingsService {
     ]);
   }
 
+  /**
+   * A request made (5A.8), in the transaction that made it: the driver hears it was sent and by when
+   * the answer comes, and everyone who runs the listing (owners and managers, #95) that one waits,
+   * unless this driver used up what they may send them today (L3).
+   */
+  private async queueRequestEmails(
+    tx: Transaction,
+    requested: BookingRow,
+    row: ListingInfo,
+  ): Promise<void> {
+    const driver = requested.userId;
+    await this.queueEmails(
+      tx,
+      requested,
+      row,
+      [
+        { kind: 'booking-request-sent', userId: driver, to: 'driver' },
+        ...(await this.ownersHearing(tx, driver, requested.locationId, 'booking-requested')),
+        ...(await this.managersHearing(tx, driver, requested.locationId)),
+      ],
+      'requested',
+    );
+  }
+
+  /**
+   * The listing's managers this driver may still email today: they hear of requests to answer (#95).
+   * Counted on the driver's bookings at this listing, as a manager has no listings of their own.
+   */
+  private async managersHearing(
+    tx: Transaction,
+    driverId: string,
+    locationId: string,
+  ): Promise<{ kind: 'booking-requested'; userId: string; to: 'owner' }[]> {
+    const accounts = (
+      await tx
+        .select({ userId: managers.userId })
+        .from(managers)
+        .where(eq(managers.locationId, locationId))
+    )
+      .map((row) => row.userId)
+      .filter((id) => id !== driverId);
+    if (accounts.length === 0) return [];
+    const since = new Date(Date.now() - DAY_MS);
+    const [counted] = await tx
+      .select({ events: sql<number>`count(*)::int` })
+      .from(booking)
+      .where(
+        and(
+          eq(booking.userId, driverId),
+          eq(booking.locationId, locationId),
+          sql`greatest(${booking.occupiedReportedAt}, ${booking.cancelledAt}, ${booking.confirmedAt}, case when ${booking.isRequest} then ${booking.createdAt} end) > ${since}`,
+        ),
+      );
+    if ((counted?.events ?? 0) > OWNER_EMAILS_PER_DRIVER_DAY) return [];
+    return accounts.map((userId) => ({ kind: 'booking-requested' as const, userId, to: 'owner' }));
+  }
+
   /** The listing's owners this driver may still email today (L3), every one of them (#53). */
   private async ownersHearing<
     Kind extends
-      'booking-received' | 'booking-cancelled-by-driver' | 'booking-space-occupied-reported',
+      | 'booking-received'
+      | 'booking-cancelled-by-driver'
+      | 'booking-space-occupied-reported'
+      | 'booking-requested',
   >(
     tx: Transaction,
     driverId: string,
@@ -785,6 +928,14 @@ export class BookingsService {
       const { current } = await this.lockHold(tx, userId, id);
       // Booked already: nothing is left to pay.
       if (current.status === 'confirmed') throw conflict('BOOKING_NOT_ACTIVE');
+      // Asked before the card is, so a driver at the limit, or too late for an answer, isn't sent to
+      // their bank for nothing (5A.8).
+      if (current.isRequest) {
+        if (!requestLeadIsEnough(new Date(), current.startsAt, REQUEST_MIN_ANSWER_MINUTES)) {
+          throw conflict('REQUEST_TOO_SOON');
+        }
+        await assertRequestRoom(tx, userId, current.id);
+      }
       const car = await this.carFor(tx, userId, input, current.spaceId, current.continuesBookingId);
       // Paying takes minutes (a card typed, a bank's check): a hold with less than half its time
       // left is kept for a full HOLD_MINUTES again, as one of its extensions (decision #37), so
@@ -818,6 +969,8 @@ export class BookingsService {
             reference: held.reference,
             amountMinor: held.totalMinor,
             currency: held.currency,
+            // A request's card is only authorised: taken if the owners accept (5A.8).
+            capture: held.isRequest ? 'manual' : 'automatic',
           });
     } catch (error) {
       if (error instanceof PaymentProviderError) throw providerFailed();
@@ -845,15 +998,19 @@ export class BookingsService {
         paymentIntentId: booking.paymentIntentId,
         paymentStatus: booking.paymentStatus,
         confirmedAt: booking.confirmedAt,
+        status: booking.status,
       })
       .from(booking)
       .where(and(eq(booking.id, id), eq(booking.userId, userId)));
     if (!mine) throw notFound('BOOKING_NOT_FOUND');
-    // Settled for good (booked and paid, or refunded): nothing Stripe says would change it, and
-    // a page asking again and again mustn't spend the platform's Stripe rate limit.
+    // Settled for good (booked and paid, or refunded), or a request waiting on its owners, not on
+    // Stripe (5A.8): nothing Stripe says would change it, and a page asking again and again mustn't
+    // spend the platform's Stripe rate limit.
     const settled =
       mine.paymentStatus === 'refunded' ||
-      (mine.confirmedAt !== null && mine.paymentStatus === 'succeeded');
+      (mine.confirmedAt !== null && mine.paymentStatus === 'succeeded') ||
+      (mine.status === 'requested' && mine.paymentStatus === 'authorized') ||
+      mine.status === 'declined';
     if (mine.paymentIntentId && !settled) {
       try {
         await this.settlePayment(mine.paymentIntentId);
@@ -884,21 +1041,33 @@ export class BookingsService {
       eq(booking.paymentIntentId, state.id),
       and(eq(booking.id, state.bookingId), isNull(booking.paymentIntentId)),
     );
+    // A request's card authorised (5A.8): it waits for the owners now, or the hold is let go.
+    if (state.status === 'authorized') {
+      const release = await this.requestAuthorized(state, mine);
+      if (release) await this.releaseAuthorization(release);
+      return;
+    }
     if (state.status !== 'succeeded') {
       await this.db
         .update(booking)
         .set({
           paymentIntentId: state.id,
           paymentStatus: state.status,
-          // Called off: it can't be paid now, and the plate was only ever for a booking.
-          ...(state.status === 'canceled' ? { vehiclePlate: null } : {}),
+          // Called off: it can't be paid now, and the plate was only ever for a booking. A request
+          // still waiting keeps its car (`bookings_request_check`): it can't be accepted now, and
+          // lapses at its deadline.
+          ...(state.status === 'canceled'
+            ? {
+                vehiclePlate: sql`case when ${booking.status} = 'requested' then ${booking.vehiclePlate} end`,
+              }
+            : {}),
         })
         .where(
           and(
             mine,
             or(
               isNull(booking.paymentStatus),
-              sql`${booking.paymentStatus} in ('pending', 'processing')`,
+              sql`${booking.paymentStatus} in ('pending', 'processing', 'authorized')`,
             ),
             // The same word again changes nothing, and writes nothing.
             sql`${booking.paymentStatus} is distinct from ${state.status}`,
@@ -907,7 +1076,16 @@ export class BookingsService {
       return;
     }
     const settled = await this.confirmPaid(state, mine);
-    if (settled !== 'refund') return;
+    await this.finishRefund(state, settled);
+  }
+
+  /**
+   * What `confirmPaid` decided goes back, sent: decided and recorded under the booking's lock
+   * (`refunding`) before Stripe is asked, so a failure here is finished by the next look.
+   */
+  private async finishRefund(state: PaymentState, settled: Settled): Promise<void> {
+    const gateway = this.payments;
+    if (!gateway || settled !== 'refund') return;
     // Decided and recorded under the booking's lock (`refunding`) before Stripe is asked: a failure
     // here is finished by the next look (Stripe retries its webhook), as one refund. Refunded at
     // Stripe already (our write lost after its answer, perhaps past its idempotency key's day):
@@ -946,7 +1124,12 @@ export class BookingsService {
    * The paid hold made a booking, under the listing's lock and the booking's, or the refund
    * recorded (`refunding`) in the same turn of the lock, so nothing can confirm it in between.
    */
-  private async confirmPaid(state: PaymentState, mine: SQL | undefined): Promise<Settled> {
+  private async confirmPaid(
+    state: PaymentState,
+    mine: SQL | undefined,
+    /** Who accepted, for a request captured on their answer (5A.8). */
+    acceptedBy: string | null = null,
+  ): Promise<Settled> {
     return this.db.transaction(async (tx): Promise<Settled> => {
       const [row] = await tx
         .select(bookableColumns)
@@ -984,8 +1167,12 @@ export class BookingsService {
         return 'done';
       }
       const now = new Date();
+      // A request is booked only by its capture, which only an owner's acceptance asks for (5A.8):
+      // money arriving for one is that answer, whatever has happened to the deadline since.
       const bookable =
-        (current.status === 'held' || current.status === 'expired') &&
+        (current.status === 'held' ||
+          current.status === 'expired' ||
+          (current.status === 'requested' && current.isRequest)) &&
         // All of it in, none of it back: Stripe's word, not the event's.
         state.amountMinor === current.totalMinor &&
         state.receivedMinor === current.totalMinor &&
@@ -1025,6 +1212,13 @@ export class BookingsService {
                 paymentIntentId: state.id,
                 paymentStatus: 'succeeded',
                 stripeChargeId: state.chargeId,
+                // Who accepted: the claim's (`acceptRequest`), or the one who asked for the capture.
+                ...(current.status === 'requested'
+                  ? {
+                      answeredAt: current.answeredAt ?? now,
+                      answeredByUserId: acceptedBy ?? current.answeredByUserId,
+                    }
+                  : {}),
               })
               .where(eq(booking.id, current.id))
               .returning();
@@ -1032,7 +1226,15 @@ export class BookingsService {
           });
           if (confirmed) {
             await enterCharge(tx, confirmed, charged(state));
-            await this.queueConfirmedEmails(tx, confirmed, row);
+            if (current.status === 'requested') {
+              // The owners asked for it: only the driver hears, and the shares are kept as at any booking.
+              await copyPayees(tx, confirmed.id, confirmed.locationId);
+              await this.queueEmails(tx, confirmed, row, [
+                { kind: 'booking-confirmed', userId: confirmed.userId, to: 'driver' },
+              ]);
+            } else {
+              await this.queueConfirmedEmails(tx, confirmed, row);
+            }
             return 'confirmed';
           }
         } catch (error) {
@@ -1048,7 +1250,8 @@ export class BookingsService {
           paymentStatus: 'refunding',
           stripeChargeId: state.chargeId,
           vehiclePlate: null,
-          status: sql`case when ${booking.status} = 'held' then 'released' else ${booking.status} end`,
+          // A request taken but not bookable any more (5A.8) is let go as a hold is.
+          status: sql`case when ${booking.status} in ('held', 'requested') then 'released' else ${booking.status} end`,
         })
         .where(eq(booking.id, current.id))
         .returning();
@@ -1066,6 +1269,138 @@ export class BookingsService {
       }
       return 'refund';
     });
+  }
+
+  /**
+   * A request's card authorised (5A.8): under the listing's lock and the booking's, the hold becomes a
+   * request waiting for its owners, until `answerDeadline`, if it still could be booked (a late
+   * authorisation too, while the space is free, as a late payment, #3). If not, nothing is taken:
+   * the booking says `authorized` and the PaymentIntent to call off is returned, so the hold on the
+   * card is let go (`releaseAuthorization`, or the payments sweep). Safe to repeat.
+   */
+  private async requestAuthorized(
+    state: PaymentState,
+    mine: SQL | undefined,
+  ): Promise<{ bookingId: string; paymentIntentId: string } | null> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select(bookableColumns)
+        .from(listing)
+        .leftJoin(profile, eq(profile.id, listing.ownerId))
+        .where(eq(listing.id, sql`(select ${booking.locationId} from ${booking} where ${mine})`))
+        .for('share', { of: listing });
+      if (!row) return null;
+      const [locked] = await tx
+        .select({ current: booking, activeSpaceId: space.id })
+        .from(booking)
+        .leftJoin(space, and(eq(space.id, booking.spaceId), sql`${space.isActive}`))
+        .where(mine)
+        .for('update', { of: booking });
+      if (!locked) return null;
+      const { current } = locked;
+      // Waiting already, booked once, or past the card: nothing new to do.
+      if (
+        current.status === 'requested' ||
+        current.confirmedAt !== null ||
+        (current.paymentStatus !== null &&
+          !['pending', 'processing', 'authorized'].includes(current.paymentStatus))
+      ) {
+        return null;
+      }
+      const now = new Date();
+      const bookable =
+        current.isRequest &&
+        (current.status === 'held' || current.status === 'expired') &&
+        // All of it held on the card: Stripe's word, not the event's.
+        state.amountMinor === current.totalMinor &&
+        state.capturableMinor === current.totalMinor &&
+        state.currency === current.currency &&
+        // Time left for the owners to answer, a late authorisation's too (security review 5A.8).
+        requestLeadIsEnough(now, current.startsAt, REQUEST_MIN_ANSWER_MINUTES) &&
+        row.status === 'published' &&
+        current.spaceId !== null &&
+        locked.activeSpaceId !== null &&
+        current.vehiclePlate !== null &&
+        (await this.isOpen(tx, row, current)) &&
+        !(await this.isBlocked(tx, current)) &&
+        (await this.hasRequestRoom(tx, current));
+      if (bookable) {
+        try {
+          const requested = await tx.transaction(async (point) => {
+            const [made] = await point
+              .update(booking)
+              .set({
+                status: 'requested',
+                holdExpiresAt: answerDeadline,
+                paymentIntentId: state.id,
+                paymentStatus: 'authorized',
+              })
+              .where(eq(booking.id, current.id))
+              .returning();
+            return made;
+          });
+          if (requested) {
+            await this.queueRequestEmails(tx, requested, row);
+            return null;
+          }
+        } catch (error) {
+          // An expired hold taken back: someone else has the space now (#3).
+          if (!violates(error, '23P01', 'bookings_space_no_overlap')) throw error;
+        }
+      }
+      // Not bookable: a running hold is let go, and the card's hold with it.
+      await tx
+        .update(booking)
+        .set({
+          paymentIntentId: state.id,
+          paymentStatus: 'authorized',
+          vehiclePlate: null,
+          status: sql`case when ${booking.status} = 'held' then 'released' else ${booking.status} end`,
+        })
+        .where(eq(booking.id, current.id));
+      return { bookingId: current.id, paymentIntentId: state.id };
+    });
+  }
+
+  /** The driver's other requests still leave room for this one (OPEN_REQUESTS_MAX). */
+  private async hasRequestRoom(tx: Transaction, current: BookingRow): Promise<boolean> {
+    try {
+      await assertRequestRoom(tx, current.userId, current.id);
+      return true;
+    } catch (error) {
+      if (error instanceof ConflictException) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Lets go of the hold on the driver's card for a request that won't be booked (5A.8): declined,
+   * withdrawn, or not bookable when authorised. One short try while someone waits; past it, the
+   * payments sweep calls it off (`lapsedPayments`). Captured meanwhile (an owner accepted first), the
+   * money is settled as any payment is: booked, or all of it back.
+   */
+  private async releaseAuthorization({
+    bookingId,
+    paymentIntentId,
+  }: {
+    bookingId: string;
+    paymentIntentId: string;
+  }): Promise<void> {
+    const gateway = this.payments;
+    if (!gateway) return;
+    try {
+      const state = await gateway.cancelPayment(paymentIntentId);
+      if (state.status === 'canceled') await recordPaymentCanceled(this.db, bookingId);
+      else if (state.status === 'succeeded') await this.settlePayment(paymentIntentId);
+    } catch (error) {
+      const detail =
+        error instanceof PaymentProviderError
+          ? error.detail
+          : error instanceof Error
+            ? error.name
+            : 'unknown';
+      this.logger.warn({ bookingId, detail }, 'card authorisation left for the worker');
+    }
   }
 
   /**
@@ -1150,17 +1485,18 @@ export class BookingsService {
   }
 
   /**
-   * The driver lets a hold go, or calls off a booking that hasn't started, with the refund its
+   * The driver lets a hold go, withdraws a request still waiting (5A.8: nothing was taken, and the
+   * hold on their card is let go), or calls off a booking that hasn't started, with the refund its
    * policy gives (#16). Asked again, a booking already settled answers as it is. A refund lower
    * than the one the driver was shown (the start came nearer meanwhile) is refused, not applied.
    */
   async cancel(
     userId: string,
     id: string,
-    { expectedRefundMinor }: BookingCancelInput = {},
+    { expectedRefundMinor, withdraw }: BookingCancelInput = {},
   ): Promise<Booking> {
     if (!UUID.test(id)) throw notFound('BOOKING_NOT_FOUND');
-    const { view, owed } = await this.db.transaction(async (tx) => {
+    const { view, owed, release } = await this.db.transaction(async (tx) => {
       const [current] = await tx
         .select()
         .from(booking)
@@ -1169,16 +1505,44 @@ export class BookingsService {
       if (!current) throw notFound('BOOKING_NOT_FOUND');
       const info = await this.listingOf(tx, current.locationId);
       const now = new Date();
+      // A withdrawal is only ever that (security review 5A.8): a page left open while the owners
+      // accepted must not cancel the booking under its policy. Withdrawn already, it says so.
+      if (withdraw && current.status !== 'requested') {
+        if (current.isRequest && current.status === 'released') {
+          return { view: this.view(current, info, now), owed: null, release: null };
+        }
+        throw conflict('REQUEST_NOT_OPEN');
+      }
+      if (current.status === 'requested' && acceptedJustNow(current, now)) {
+        throw conflict('REQUEST_NOT_OPEN');
+      }
       if (current.status === 'held') {
         const [released] = await tx
           .update(booking)
           .set({ status: 'released' })
           .where(eq(booking.id, id))
           .returning();
-        return { view: this.view(released ?? current, info, now), owed: null };
+        return { view: this.view(released ?? current, info, now), owed: null, release: null };
+      }
+      if (current.status === 'requested') {
+        // The owners haven't answered: it goes as a hold does, the plate with it.
+        const [withdrawn] = await tx
+          .update(booking)
+          .set({ status: 'released', vehiclePlate: null })
+          .where(eq(booking.id, id))
+          .returning();
+        const row = withdrawn ?? current;
+        return {
+          view: this.view(row, info, now),
+          owed: null,
+          release:
+            row.paymentIntentId && row.paymentStatus === 'authorized'
+              ? { bookingId: row.id, paymentIntentId: row.paymentIntentId }
+              : null,
+        };
       }
       if (current.status !== 'confirmed') {
-        return { view: this.view(current, info, now), owed: null };
+        return { view: this.view(current, info, now), owed: null, release: null };
       }
       if (current.startsAt <= now) throw conflict('BOOKING_STARTED');
       const refund = refundMinor({
@@ -1213,9 +1577,10 @@ export class BookingsService {
           'booking-cancelled-by-driver',
         )),
       ]);
-      return { view: this.view(cancelled, info, now), owed: cancelled };
+      return { view: this.view(cancelled, info, now), owed: cancelled, release: null };
     });
     await this.sendCancelRefund(owed);
+    if (release) await this.releaseAuthorization(release);
     return view;
   }
 
@@ -1778,11 +2143,12 @@ export class BookingsService {
     const filter: SQL | undefined = upcoming
       ? or(
           and(eq(booking.status, 'confirmed'), gt(booking.endsAt, now)),
-          and(eq(booking.status, 'held'), gt(booking.holdExpiresAt, now)),
+          // A request waiting for its owners (5A.8) lapses at its deadline, as a hold does.
+          and(inArray(booking.status, ['held', 'requested']), gt(booking.holdExpiresAt, now)),
         )
       : or(
           and(eq(booking.status, 'confirmed'), lte(booking.endsAt, now)),
-          eq(booking.status, 'cancelled'),
+          inArray(booking.status, ['cancelled', 'declined']),
         );
     const rows = await this.db
       .select({ booking, info: listingInfo })
@@ -2001,6 +2367,281 @@ export class BookingsService {
   }
 
   /**
+   * The listing's lock (`FOR SHARE`, before any booking's, as every path takes them), and whether
+   * this user still runs it, read after the lock: one statement would join the owners as they were
+   * before the wait, and someone removed meanwhile would still act. An owner, a co-owner or a
+   * manager (#69, #95); anyone else is the same 404.
+   */
+  private async lockRunListing(tx: Transaction, userId: string, listingId: string) {
+    await tx.select({ id: listing.id }).from(listing).where(eq(listing.id, listingId)).for('share');
+    const [still] = await tx
+      .select({ id: owners.id, role: owners.role })
+      .from(owners)
+      .innerJoin(profile, eq(profile.id, owners.ownerId))
+      .where(and(eq(owners.locationId, listingId), eq(profile.userId, userId)));
+    const [managing] = still
+      ? [true]
+      : await tx
+          .select({ id: managers.id })
+          .from(managers)
+          .where(and(eq(managers.locationId, listingId), eq(managers.userId, userId)));
+    if (!still && !managing) throw listingNotFound();
+  }
+
+  /**
+   * The listing's requests waiting for an answer (5A.8), the one due soonest first, with who asks in
+   * which car (as for bookings, #35). To its owners, co-owners and managers (#95). A lapsed one not
+   * swept yet is left out: it can't be answered.
+   */
+  async listingRequests(userId: string, listingId: string): Promise<OwnerBookingRequests> {
+    const owned = await this.ownedListing(userId, listingId);
+    const [[setting], rows] = await Promise.all([
+      // The listing's mode, and whether this reader may switch it (owners and co-owners, #94).
+      this.db
+        .select({ mode: listing.bookingMode, owns: sql<boolean>`${ownedByUser(userId)}` })
+        .from(listing)
+        .where(eq(listing.id, owned.id)),
+      this.db
+        .select({
+          id: booking.id,
+          reference: booking.reference,
+          spaceLabel: booking.spaceLabel,
+          startsAt: booking.startsAt,
+          endsAt: booking.endsAt,
+          driverName: sql<string>`left(${users.name}, ${NAME_MAX_LENGTH})`,
+          vehiclePlate: booking.vehiclePlate,
+          totalMinor: booking.totalMinor,
+          currency: booking.currency,
+          answerBy: booking.holdExpiresAt,
+        })
+        .from(booking)
+        .innerJoin(users, eq(users.id, booking.userId))
+        .where(
+          and(
+            eq(booking.locationId, owned.id),
+            eq(booking.status, 'requested'),
+            gt(booking.holdExpiresAt, sql`now()`),
+          ),
+        )
+        .orderBy(asc(booking.holdExpiresAt), asc(booking.id))
+        .limit(OWNER_REQUESTS_LIMIT + 1),
+    ]);
+    return OwnerBookingRequestsSchema.parse({
+      requests: rows.slice(0, OWNER_REQUESTS_LIMIT).map((row) => ({
+        id: row.id,
+        reference: row.reference,
+        spaceLabel: row.spaceLabel,
+        start: row.startsAt.toISOString(),
+        end: row.endsAt.toISOString(),
+        driverName: row.driverName,
+        // A request waiting always has one (`bookings_request_check`).
+        vehiclePlate: row.vehiclePlate ?? '',
+        total: money(row.totalMinor, row.currency),
+        answerBy: row.answerBy.toISOString(),
+      })),
+      more: rows.length > OWNER_REQUESTS_LIMIT,
+      bookingMode: setting?.mode ?? 'instant',
+      canSetMode: setting?.owns === true,
+    });
+  }
+
+  /**
+   * An owner, co-owner or manager accepts a request (5A.8, #95): checked under the locks as booking it
+   * needs (waiting and not lapsed, the listing live and open, the space in use and not blocked), then
+   * the card's authorisation captured, and the booking confirmed by the money arriving, as any payment
+   * confirms one (`confirmPaid`). The first answer counts: one already accepted answers as done, one
+   * declined, withdrawn or lapsed is `REQUEST_NOT_OPEN`. While Stripe is asked, the request is claimed
+   * (`answered_at` and who, still `requested`, for REQUEST_ACCEPT_CLAIM_MINUTES): a decline, a
+   * withdrawal and the lapse sweep leave it alone, and its deadline is kept that long, never past the
+   * start. A capture that fails gives the claim back. Answered 204 only for a booking that stands: one
+   * whose money had to go back is `REQUEST_NOT_OPEN`. On a local run without Stripe (#33) it is
+   * confirmed at once.
+   */
+  async acceptRequest(userId: string, listingId: string, bookingId: string): Promise<void> {
+    const owned = await this.ownedListing(userId, listingId);
+    if (!UUID.test(bookingId)) throw notFound('BOOKING_NOT_FOUND');
+    const gateway = this.payments;
+    const checked = await this.db.transaction(async (tx) => {
+      await this.lockRunListing(tx, userId, owned.id);
+      const [row] = await tx
+        .select(bookableColumns)
+        .from(listing)
+        .leftJoin(profile, eq(profile.id, listing.ownerId))
+        .where(eq(listing.id, owned.id));
+      const [locked] = await tx
+        .select({ current: booking, activeSpaceId: space.id })
+        .from(booking)
+        .leftJoin(space, and(eq(space.id, booking.spaceId), sql`${space.isActive}`))
+        .where(and(eq(booking.id, bookingId), eq(booking.locationId, owned.id)))
+        .for('update', { of: booking });
+      if (!row || !locked) throw notFound('BOOKING_NOT_FOUND');
+      const { current } = locked;
+      if (current.status === 'confirmed' && current.isRequest) return null;
+      if (!current.isRequest) throw notFound('BOOKING_NOT_FOUND');
+      const now = new Date();
+      if (current.status !== 'requested' || current.holdExpiresAt <= now) {
+        throw conflict('REQUEST_NOT_OPEN');
+      }
+      if (row.status !== 'published') throw conflict('LISTING_CLOSED');
+      if (!current.spaceId || !locked.activeSpaceId) throw conflict('SPACE_TAKEN');
+      const stay = { start: current.startsAt, end: current.endsAt };
+      await this.assertOpen(tx, row, stay);
+      await this.assertNotBlocked(tx, row.id, current.spaceId, stay, current.gapMinutes);
+      if (!gateway) {
+        // The stand-in of a local run (#33): nothing to capture.
+        const [confirmed] = await tx
+          .update(booking)
+          .set({ status: 'confirmed', confirmedAt: now, answeredAt: now, answeredByUserId: userId })
+          .where(eq(booking.id, current.id))
+          .returning();
+        if (!confirmed) throw notFound('BOOKING_NOT_FOUND');
+        await copyPayees(tx, confirmed.id, confirmed.locationId);
+        await this.queueEmails(tx, confirmed, row, [
+          { kind: 'booking-confirmed', userId: confirmed.userId, to: 'driver' },
+        ]);
+        return null;
+      }
+      if (!current.paymentIntentId || current.paymentStatus !== 'authorized') {
+        throw conflict('REQUEST_NOT_OPEN');
+      }
+      await tx
+        .update(booking)
+        .set({
+          answeredAt: now,
+          answeredByUserId: userId,
+          holdExpiresAt: sql`least(greatest(${booking.holdExpiresAt}, now() + make_interval(mins => ${REQUEST_ACCEPT_CLAIM_MINUTES})), ${booking.startsAt})`,
+        })
+        .where(eq(booking.id, current.id));
+      return { id: current.id, paymentIntentId: current.paymentIntentId };
+    });
+    if (!checked || !gateway) return;
+    // A capture that didn't happen gives the claim back, so the request can be answered again.
+    const unclaim = () =>
+      this.db
+        .update(booking)
+        .set({ answeredAt: null, answeredByUserId: null })
+        .where(and(eq(booking.id, checked.id), eq(booking.status, 'requested')));
+    let state: PaymentState;
+    try {
+      state = await gateway.capturePayment(checked.paymentIntentId, checked.id);
+    } catch (error) {
+      await unclaim();
+      if (error instanceof PaymentProviderError) throw providerFailed();
+      throw error;
+    }
+    // Called off (withdrawn at Stripe meanwhile) or not taken: there is nothing to book with.
+    if (state.status !== 'succeeded') {
+      await unclaim();
+      if (state.status === 'canceled') await this.settlePayment(state.id);
+      throw conflict('REQUEST_NOT_OPEN');
+    }
+    const settled = await this.confirmPaid(state, eq(booking.paymentIntentId, state.id), userId);
+    await this.finishRefund(state, settled);
+    // What the booking is now, whoever settled it (Stripe's webhook may have been first): only one
+    // that stands was accepted (test review 5A.8: a refund finished elsewhere reads as `done`).
+    const [now] = await this.db
+      .select({ status: booking.status })
+      .from(booking)
+      .where(eq(booking.id, checked.id));
+    if (now?.status !== 'confirmed') throw conflict('REQUEST_NOT_OPEN');
+  }
+
+  /**
+   * An owner, co-owner or manager declines a request (5A.8, #95, #96) with one of the set reasons: the
+   * driver is told why, and the hold on their card is let go, so nothing is taken. Asked again, a
+   * declined one is done; one accepted, withdrawn or lapsed is `REQUEST_NOT_OPEN`.
+   */
+  async declineRequest(
+    userId: string,
+    listingId: string,
+    bookingId: string,
+    { reason }: OwnerBookingDeclineInput,
+  ): Promise<void> {
+    const owned = await this.ownedListing(userId, listingId);
+    if (!UUID.test(bookingId)) throw notFound('BOOKING_NOT_FOUND');
+    const release = await this.db.transaction(async (tx) => {
+      await this.lockRunListing(tx, userId, owned.id);
+      const [current] = await tx
+        .select()
+        .from(booking)
+        .where(and(eq(booking.id, bookingId), eq(booking.locationId, owned.id)))
+        .for('update');
+      if (!current?.isRequest) throw notFound('BOOKING_NOT_FOUND');
+      if (current.status === 'declined' && current.answeredAt !== null) return null;
+      const now = new Date();
+      if (
+        current.status !== 'requested' ||
+        current.holdExpiresAt <= now ||
+        acceptedJustNow(current, now)
+      ) {
+        throw conflict('REQUEST_NOT_OPEN');
+      }
+      const [declined] = await tx
+        .update(booking)
+        .set({
+          status: 'declined',
+          declineReason: reason,
+          answeredAt: new Date(),
+          answeredByUserId: userId,
+          vehiclePlate: null,
+        })
+        .where(eq(booking.id, current.id))
+        .returning();
+      if (!declined) throw notFound('BOOKING_NOT_FOUND');
+      const info = await this.listingOf(tx, owned.id);
+      await this.queueEmails(
+        tx,
+        declined,
+        info,
+        [{ kind: 'booking-request-declined', userId: declined.userId, to: 'driver' }],
+        'request-declined',
+      );
+      return declined.paymentIntentId && declined.paymentStatus === 'authorized'
+        ? { bookingId: declined.id, paymentIntentId: declined.paymentIntentId }
+        : null;
+    });
+    if (release) await this.releaseAuthorization(release);
+  }
+
+  /**
+   * Staff took the listing down (#78): its requests can't be accepted now, so each is declined
+   * (`listing_unavailable`) and its driver told, in the suspension's transaction under the listing's
+   * lock. The cards' holds are let go by the payments sweep (no Stripe call under the lock).
+   */
+  async declineRequestsForStaff(tx: Transaction, listingId: string): Promise<number> {
+    const info = await this.listingOf(tx, listingId);
+    const declined = await tx
+      .update(booking)
+      .set({
+        status: 'declined',
+        declineReason: 'listing_unavailable',
+        vehiclePlate: null,
+        // An owner's acceptance under way loses to support's: its capture is refunded in full.
+        answeredAt: null,
+        answeredByUserId: null,
+      })
+      .where(and(eq(booking.locationId, listingId), eq(booking.status, 'requested')))
+      .returning();
+    if (declined.length > 0) {
+      await tx
+        .insert(outbox)
+        .values(
+          declined.map((row) => ({
+            kind: 'booking-request-declined' as const,
+            userId: row.userId,
+            payload: {
+              listingName: row.listingName ?? undefined,
+              booking: outboxBooking(row, info),
+            },
+            dedupeKey: `booking:${row.id}:request-declined:driver`,
+          })),
+        )
+        .onConflictDoNothing({ target: outbox.dedupeKey });
+    }
+    return declined.length;
+  }
+
+  /**
    * Support calls one booking off (#82): confirmed and not begun, the driver refunded in full and
    * told, and every owner of the listing told too. In the caller's transaction, the listing's lock
    * first and then the booking's, as every path takes them; asked again, it is already done and says
@@ -2207,7 +2848,8 @@ export class BookingsService {
         userId: profile.userId,
         events: sql<number>`(count(*) filter (where ${booking.confirmedAt} > ${since})
           + count(*) filter (where ${booking.cancelledBy} = 'driver' and ${booking.cancelledAt} > ${since})
-          + count(*) filter (where ${booking.occupiedReportedAt} > ${since}))::int`,
+          + count(*) filter (where ${booking.occupiedReportedAt} > ${since})
+          + count(*) filter (where ${booking.isRequest} and ${booking.createdAt} > ${since}))::int`,
       })
       .from(booking)
       .innerJoin(owners, eq(owners.locationId, booking.locationId))
@@ -2218,7 +2860,8 @@ export class BookingsService {
           inArray(profile.userId, ownerUserIds),
           // Only rows with an event in the window (a cancellation comes after its confirmation),
           // so neither a long history nor a week of holds is read under the locks.
-          sql`coalesce(${booking.occupiedReportedAt}, ${booking.cancelledAt}, ${booking.confirmedAt}) > ${since}`,
+          // A request (5A.8) counts from its hold: a request made and withdrawn in a loop is an email each.
+          sql`greatest(${booking.occupiedReportedAt}, ${booking.cancelledAt}, ${booking.confirmedAt}, case when ${booking.isRequest} then ${booking.createdAt} end) > ${since}`,
         ),
       )
       .groupBy(profile.userId);
@@ -2246,9 +2889,13 @@ export class BookingsService {
     row: BookingRow,
     info: ListingInfo,
     emails: { kind: OutboxKind; userId: string; to: 'driver' | 'owner' }[],
-    event: 'confirmed' | 'cancelled' | 'refunded' | 'occupied' = row.status === 'cancelled'
-      ? 'cancelled'
-      : 'confirmed',
+    event:
+      | 'confirmed'
+      | 'cancelled'
+      | 'refunded'
+      | 'occupied'
+      | 'requested'
+      | 'request-declined' = row.status === 'cancelled' ? 'cancelled' : 'confirmed',
   ) {
     if (emails.length === 0) return;
     await tx

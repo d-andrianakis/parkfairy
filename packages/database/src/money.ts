@@ -1,5 +1,5 @@
 import { DISPUTES_RELEASED } from '@parkfairy/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Database } from './client.js';
 import { bookings } from './schema/bookings.js';
@@ -568,7 +568,9 @@ export interface LapsedPayment {
 /**
  * PaymentIntents of holds that lapsed or were let go before `before`, unpaid: to call off at
  * Stripe, so nobody pays for a space no longer theirs and the row can go like any lapsed hold.
- * `before` leaves a late payment its time (#3).
+ * `before` leaves a late payment its time (#3). And the card authorisations of requests that ended
+ * unbooked (5A.8: declined, lapsed, withdrawn) that the API couldn't call off at once, so the money
+ * held on the driver's card is let go.
  */
 export async function lapsedPayments(
   db: Database,
@@ -578,9 +580,10 @@ export async function lapsedPayments(
   const rows = await db.execute<{ id: string; payment_intent_id: string; updated_at: string }>(sql`
     select b.id, b.payment_intent_id, b.updated_at::text as updated_at
     from bookings b
-    where b.payment_status = 'pending' and b.status in ('expired', 'released')
+    where b.payment_status in ('pending', 'authorized') and b.status in ('expired', 'released', 'declined')
       and b.payment_intent_id is not null
-      and b.updated_at < ${before.toISOString()}::timestamptz
+      -- An authorisation has no late payment to wait for: it is let go at once.
+      and (b.payment_status = 'authorized' or b.updated_at < ${before.toISOString()}::timestamptz)
       ${ready}
       ${after('updated_at', cursor)}
     order by b.updated_at, b.id
@@ -594,12 +597,22 @@ export async function lapsedPayments(
   }));
 }
 
-/** Called off at Stripe: it can't be paid now, so the row is a lapsed hold like any other. */
+/**
+ * Called off at Stripe: it can't be paid now, so the row is a lapsed hold like any other, or a
+ * request that ended unbooked, its card no longer held (5A.8).
+ */
 export async function recordPaymentCanceled(db: Database, bookingId: string): Promise<void> {
   await db
     .update(bookings)
     .set({ paymentStatus: 'canceled', vehiclePlate: null, ...settled })
-    .where(and(eq(bookings.id, bookingId), eq(bookings.paymentStatus, 'pending')));
+    .where(
+      and(
+        eq(bookings.id, bookingId),
+        inArray(bookings.paymentStatus, ['pending', 'authorized']),
+        // Never a booking that stands: an accepted request is captured, not called off.
+        inArray(bookings.status, ['expired', 'released', 'declined']),
+      ),
+    );
 }
 
 /**

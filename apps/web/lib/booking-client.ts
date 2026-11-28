@@ -1,3 +1,4 @@
+import { OPEN_REQUESTS_MAX, REQUEST_MIN_LEAD_MINUTES } from '@parkfairy/contracts/request-rules';
 import { useTranslations } from 'next-intl';
 
 import { type ApiFailure, attempt } from './api-call';
@@ -29,6 +30,9 @@ export const BOOKING_CODES = [
   'OCCUPIED_NEEDS_SUPPORT',
   'EXTENSION_NOT_ALLOWED',
   'EXTENSION_EXISTS',
+  'REQUEST_TOO_SOON',
+  'REQUEST_LIMIT',
+  'REQUEST_NOT_OPEN',
 ] as const;
 type BookingCode = (typeof BOOKING_CODES)[number];
 
@@ -43,11 +47,19 @@ export const CHOOSE_AGAIN = new Set<string>([
   'BOOKING_NOT_ACTIVE',
   // The space is too small for the vehicle: another space, or another vehicle, is the way on.
   'VEHICLE_DOES_NOT_FIT',
+  // A request listing needs time to answer (5A.8): a later start is the way on.
+  'REQUEST_TOO_SOON',
 ]);
 
 /** Translates a refusal; server text is never shown. */
 export function useBookingError() {
   const t = useTranslations('BookingErrors');
-  return (failure: BookingFailure): string =>
-    isBookingCode(failure.code) ? t(failure.code) : t('generic');
+  return (failure: BookingFailure): string => {
+    // The request limits (5A.8) say their numbers, from the constants the API keeps to.
+    if (failure.code === 'REQUEST_TOO_SOON') {
+      return t(failure.code, { minutes: REQUEST_MIN_LEAD_MINUTES });
+    }
+    if (failure.code === 'REQUEST_LIMIT') return t(failure.code, { max: OPEN_REQUESTS_MAX });
+    return isBookingCode(failure.code) ? t(failure.code) : t('generic');
+  };
 }

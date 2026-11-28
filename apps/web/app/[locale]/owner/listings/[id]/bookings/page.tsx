@@ -1,4 +1,8 @@
-import { BOOKING_REFERENCE_PATTERN, parseBookingsCursor } from '@parkfairy/contracts';
+import {
+  BOOKING_REFERENCE_PATTERN,
+  OWNER_REQUESTS_LIMIT,
+  parseBookingsCursor,
+} from '@parkfairy/contracts';
 import { Alert, AlertDescription } from '@parkfairy/ui/components/alert';
 import { Button } from '@parkfairy/ui/components/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@parkfairy/ui/components/card';
@@ -9,12 +13,15 @@ import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
 import { FocusHeading } from '@/components/focus-heading';
+import { BookingModeForm } from '@/components/owner/booking-mode-form';
 import { CancelListingBooking } from '@/components/owner/cancel-listing-booking';
+import { RequestAnswer } from '@/components/owner/request-answer';
 import { PersonName, PlaceWords } from '@/components/parking/place-words';
 import { StayRange } from '@/components/parking/stay-range';
+import { stayOptions } from '@/i18n/formats';
 import { Link, redirect } from '@/i18n/navigation';
 import { localeFromParams } from '@/i18n/params';
-import { loadOwnerBookings } from '@/lib/bookings.server';
+import { loadOwnerBookings, loadOwnerRequests } from '@/lib/bookings.server';
 import { closuresHref, ownerBookingsHref } from '@/lib/owner-href';
 import { requireSession } from '@/lib/session';
 
@@ -24,6 +31,8 @@ interface OwnerBookingsPageProps {
     after?: string | string[];
     before?: string | string[];
     cancelled?: string | string[];
+    answered?: string | string[];
+    outcome?: string | string[];
   }>;
 }
 
@@ -63,12 +72,24 @@ export default async function OwnerBookingsPage({ params, searchParams }: OwnerB
   const { id } = await params;
   await requireSession(ownerBookingsHref(id));
   const place = await placeOf(searchParams);
-  const listing = await loadOwnerBookings(id, place.after, place.before);
+  // Every read at once (performance review 5A.8): the bookings, and the requests waiting with the
+  // listing's mode and whether this reader may switch it (owners and co-owners, not managers).
+  const [listing, requests] = await Promise.all([
+    loadOwnerBookings(id, place.after, place.before),
+    loadOwnerRequests(id),
+  ]);
   if (listing === 'not-found') notFound();
   // A booking just called off here: said once the page comes back without it.
-  const { cancelled } = await searchParams;
+  const { cancelled, answered, outcome } = await searchParams;
   const justCancelled =
     typeof cancelled === 'string' && BOOKING_REFERENCE_PATTERN.test(cancelled) ? cancelled : null;
+  // A request just accepted or declined here (5A.8): said once the page comes back without it.
+  const justAnswered =
+    typeof answered === 'string' &&
+    BOOKING_REFERENCE_PATTERN.test(answered) &&
+    (outcome === 'accepted' || outcome === 'declined')
+      ? { reference: answered, outcome }
+      : null;
   // Nothing left from this place (the last one here called off, or ended): the first page instead.
   if (
     typeof listing === 'object' &&
@@ -146,6 +167,101 @@ export default async function OwnerBookingsPage({ params, searchParams }: OwnerB
             <FocusHeading>{t('bookings.cancelled', { reference: justCancelled })}</FocusHeading>
           </div>
         </Alert>
+      ) : null}
+
+      {justAnswered ? (
+        <Alert key={`${justAnswered.reference}-${justAnswered.outcome}`} role={undefined}>
+          <CircleCheck aria-hidden />
+          <div className="col-start-2">
+            <FocusHeading>
+              {t('requests.answered', {
+                reference: justAnswered.reference,
+                outcome: justAnswered.outcome,
+              })}
+            </FocusHeading>
+          </div>
+        </Alert>
+      ) : null}
+
+      {typeof requests === 'object' &&
+      (requests.requests.length > 0 || requests.bookingMode === 'request') ? (
+        <section aria-labelledby="requests-heading" className="grid gap-3">
+          <h2 id="requests-heading" className="text-xl font-semibold">
+            {t('requests.heading')}
+          </h2>
+          {requests.requests.length === 0 ? (
+            <p>{t('requests.empty')}</p>
+          ) : (
+            <ul className="grid gap-3">
+              {requests.requests.map((asked) => (
+                <li key={asked.id}>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="leading-snug">
+                        <h3>{t('requests.cardTitle', { reference: asked.reference })}</h3>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="grid gap-4">
+                      <dl className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
+                        {(
+                          [
+                            [
+                              t('bookings.space'),
+                              <span key="space" lang={listing.contentLocale} className="font-mono">
+                                <PlaceWords text={asked.spaceLabel} lang={listing.contentLocale} />
+                              </span>,
+                            ],
+                            [
+                              t('bookings.stay'),
+                              <StayRange key="stay" start={asked.start} end={asked.end} />,
+                            ],
+                            [
+                              t('bookings.driver'),
+                              <PersonName
+                                key="driver"
+                                name={asked.driverName}
+                                lang={locale}
+                                className="wrap-anywhere"
+                              />,
+                            ],
+                            [
+                              t('bookings.plate'),
+                              <span key="plate" className="font-mono">
+                                {asked.vehiclePlate}
+                              </span>,
+                            ],
+                            [t('bookings.total'), money(asked.total)],
+                            [
+                              t('requests.answerBy'),
+                              <time key="answer" dateTime={asked.answerBy}>
+                                {format.dateTime(new Date(asked.answerBy), stayOptions(locale))}
+                              </time>,
+                            ],
+                          ] satisfies [string, ReactNode][]
+                        ).map(([term, value]) => (
+                          <div key={term} className="grid gap-0.5 sm:contents">
+                            <dt className="text-sm text-muted-foreground">{term}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <RequestAnswer
+                        listingId={listing.id}
+                        bookingId={asked.id}
+                        reference={asked.reference}
+                      />
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          )}
+          {requests.more ? (
+            <p className="text-sm text-muted-foreground">
+              {t('requests.more', { limit: OWNER_REQUESTS_LIMIT })}
+            </p>
+          ) : null}
+        </section>
       ) : null}
 
       {listing.bookings.length === 0 ? (
@@ -232,6 +348,15 @@ export default async function OwnerBookingsPage({ params, searchParams }: OwnerB
             </Button>
           ) : null}
         </nav>
+      ) : null}
+
+      {typeof requests === 'object' && requests.canSetMode ? (
+        <section aria-labelledby="booking-mode-heading" className="grid gap-3">
+          <h2 id="booking-mode-heading" className="text-xl font-semibold">
+            {t('bookingMode.heading')}
+          </h2>
+          <BookingModeForm listingId={listing.id} mode={requests.bookingMode} />
+        </section>
       ) : null}
     </div>
   );

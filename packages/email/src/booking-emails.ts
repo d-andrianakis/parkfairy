@@ -13,6 +13,12 @@ export const BOOKING_EMAIL_KINDS = [
   'booking-ending-soon',
   // To the driver who found a car in their space (5A.4): moved to another, or refunded in full (#88).
   'booking-space-occupied',
+  // Request-to-book (5A.8), to the driver: the request sent, declined by an owner, or unanswered in time.
+  'booking-request-sent',
+  'booking-request-declined',
+  'booking-request-expired',
+  // To each who runs a request listing (#95): a driver's request to answer.
+  'booking-requested',
   'booking-received',
   'booking-cancelled-by-driver',
   // To each owner: a driver found a car in their space (5A.4). The earlier stay may have overrun.
@@ -51,7 +57,16 @@ export interface BookingEmailFacts {
   /** Occupied-space emails (5A.4): how it ended for the driver, and the space that was taken. */
   occupiedOutcome?: 'moved' | 'refunded' | undefined;
   occupiedSpaceLabel?: string | undefined;
+  /** Requests (5A.8): until when the owners may answer (ISO), and why one was declined. */
+  answerBy?: string | undefined;
+  declineReason?: string | undefined;
 }
+
+/** Why a request ended unbooked (`REQUEST_END_REASONS` in contracts), as the driver reads it. */
+type DeclineReasonCopy = Record<
+  'space_unavailable' | 'vehicle_wont_fit' | 'other' | 'no_answer' | 'listing_unavailable',
+  string
+>;
 
 interface BookingEmailCopy {
   subject: (reference: string, listing: string) => string;
@@ -67,7 +82,9 @@ type Variant =
   | 'booking-space-refunded'
   | 'booking-cancelled-by-owner'
   | 'booking-cancelled-by-manager'
-  | 'booking-cancelled-by-co-owner';
+  | 'booking-cancelled-by-co-owner'
+  // A request declined because support took the listing down (5A.8): not the owner's doing.
+  | 'booking-request-unavailable';
 
 interface BookingEmailCatalog {
   labels: {
@@ -78,7 +95,10 @@ interface BookingEmailCatalog {
     reference: string;
     total: string;
     refund: string;
+    answerBy: string;
+    reason: string;
   };
+  reasons: DeclineReasonCopy;
   /** A booking whose listing has lost its name since: only on a listing sent back. */
   unnamed: string;
   /** For the owner's emails; the driver's keep the site's own. */
@@ -101,6 +121,15 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
       reference: 'Κωδικός κράτησης',
       total: 'Σύνολο',
       refund: 'Επιστροφή χρημάτων',
+      answerBy: 'Απάντηση έως (ώρα Ελλάδας)',
+      reason: 'Λόγος',
+    },
+    reasons: {
+      space_unavailable: 'Η θέση δεν είναι διαθέσιμη εκείνες τις ώρες',
+      vehicle_wont_fit: 'Το όχημα δεν χωράει στη θέση',
+      other: 'Άλλος λόγος',
+      no_answer: 'Δεν δόθηκε απάντηση εγκαίρως',
+      listing_unavailable: 'Ο χώρος δεν δέχεται πλέον κρατήσεις',
     },
     unnamed: 'Χώρος στάθμευσης χωρίς όνομα',
     ownerFooter: OWNER_EMAIL_COPY.el.footer,
@@ -184,6 +213,46 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
         action: 'Δείτε τις κρατήσεις',
         note: 'Αν η θέση κλείστηκε και στον άλλο ιστότοπο, ακυρώστε εσείς μία από τις δύο κρατήσεις. Αν ακυρώσετε εδώ, ο οδηγός παίρνει πίσω ολόκληρο το ποσό.',
       },
+      'booking-request-sent': {
+        subject: (reference) => `Το αίτημα κράτησής σας στάλθηκε (${reference})`,
+        heading: 'Το αίτημά σας στάλθηκε',
+        body: (listing) =>
+          `Ζητήσατε θέση στον χώρο «${listing}». Ο ιδιοκτήτης θα απαντήσει έως την ώρα που φαίνεται παρακάτω.`,
+        action: 'Δείτε το αίτημα',
+        note: 'Το ποσό έχει δεσμευτεί στην κάρτα σας και θα χρεωθεί μόνο αν ο ιδιοκτήτης δεχτεί το αίτημα. Αν δεν το δεχτεί ή δεν απαντήσει εγκαίρως, η δέσμευση αίρεται και δεν χρεώνεστε. Θα σας ενημερώσουμε με email.',
+      },
+      'booking-request-declined': {
+        subject: (reference) => `Το αίτημα κράτησής σας δεν έγινε δεκτό (${reference})`,
+        heading: 'Το αίτημά σας δεν έγινε δεκτό',
+        body: (listing) =>
+          `Ο ιδιοκτήτης του χώρου «${listing}» δεν μπόρεσε να δεχτεί το αίτημά σας.`,
+        action: 'Δείτε το αίτημα',
+        note: 'Δεν χρεωθήκατε. Η δέσμευση του ποσού στην κάρτα σας αίρεται, αλλά μπορεί να χρειαστούν μερικές ημέρες για να φανεί στην κίνηση της κάρτας ή της τράπεζάς σας. Μπορείτε να αναζητήσετε άλλον χώρο στο Parkfairy.',
+      },
+      'booking-request-unavailable': {
+        subject: (reference) => `Το αίτημα κράτησής σας δεν έγινε δεκτό (${reference})`,
+        heading: 'Το αίτημά σας δεν έγινε δεκτό',
+        body: (listing) =>
+          `Ο χώρος «${listing}» δεν δέχεται πλέον κρατήσεις, επομένως το αίτημά σας δεν έγινε δεκτό.`,
+        action: 'Δείτε το αίτημα',
+        note: 'Δεν χρεωθήκατε. Η δέσμευση του ποσού στην κάρτα σας αίρεται, αλλά μπορεί να χρειαστούν μερικές ημέρες για να φανεί στην κίνηση της κάρτας ή της τράπεζάς σας. Μπορείτε να αναζητήσετε άλλον χώρο στο Parkfairy.',
+      },
+      'booking-request-expired': {
+        subject: (reference) => `Το αίτημα κράτησής σας έληξε (${reference})`,
+        heading: 'Το αίτημά σας έληξε',
+        body: (listing) =>
+          `Ο ιδιοκτήτης του χώρου «${listing}» δεν απάντησε εγκαίρως στο αίτημά σας.`,
+        action: 'Δείτε το αίτημα',
+        note: 'Δεν χρεωθήκατε. Η δέσμευση του ποσού στην κάρτα σας αίρεται, αλλά μπορεί να χρειαστούν μερικές ημέρες για να φανεί στην κίνηση της κάρτας ή της τράπεζάς σας. Μπορείτε να αναζητήσετε άλλον χώρο στο Parkfairy.',
+      },
+      'booking-requested': {
+        subject: (_reference, listing) => `Αίτημα κράτησης για τον χώρο «${listing}»`,
+        heading: 'Ένας οδηγός ζητά να κλείσει θέση',
+        body: (listing) =>
+          `Ένας οδηγός ζητά θέση στον χώρο «${listing}». Απαντήστε έως την ώρα που φαίνεται παρακάτω, αλλιώς το αίτημα λήγει.`,
+        action: 'Απαντήστε στο αίτημα',
+        note: 'Το όνομα του οδηγού και ο αριθμός κυκλοφορίας του αυτοκινήτου είναι στη σελίδα των κρατήσεων. Αν δεχτείτε, ο οδηγός χρεώνεται και η κράτηση επιβεβαιώνεται· αν όχι, δεν χρεώνεται τίποτα.',
+      },
       'booking-received': {
         subject: (_reference, listing) => `Νέα κράτηση για τον χώρο «${listing}»`,
         heading: 'Έχετε νέα κράτηση',
@@ -250,6 +319,15 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
       reference: 'Booking reference',
       total: 'Total',
       refund: 'Refund',
+      answerBy: 'Answer by (Greek time)',
+      reason: 'Reason',
+    },
+    reasons: {
+      space_unavailable: 'The space isn’t available then',
+      vehicle_wont_fit: 'The vehicle won’t fit the space',
+      other: 'Another reason',
+      no_answer: 'No answer in time',
+      listing_unavailable: 'The parking no longer takes bookings',
     },
     unnamed: 'Unnamed parking',
     ownerFooter: OWNER_EMAIL_COPY.en.footer,
@@ -331,6 +409,44 @@ export const BOOKING_EMAIL_COPY: Record<OwnerEmailLocale, BookingEmailCatalog> =
         action: 'See the bookings',
         note: 'If the space was booked on the other site too, cancel one of the two bookings yourself. If you cancel here, the driver gets all of their money back.',
       },
+      'booking-request-sent': {
+        subject: (reference) => `Your booking request was sent (${reference})`,
+        heading: 'Your request was sent',
+        body: (listing) =>
+          `You’ve asked for a space at “${listing}”. The owner will answer by the time shown below.`,
+        action: 'See your request',
+        note: 'The amount is held on your card and taken only if the owner accepts. If they decline or don’t answer in time, the hold is released and you pay nothing. We’ll email you either way.',
+      },
+      'booking-request-declined': {
+        subject: (reference) => `Your booking request was declined (${reference})`,
+        heading: 'Your request was declined',
+        body: (listing) => `The owner of “${listing}” couldn’t accept your request.`,
+        action: 'See your request',
+        note: 'You haven’t been charged. The hold on your card is released, though it can take a few days to disappear from your card or bank statement. You can search for another space on Parkfairy.',
+      },
+      'booking-request-unavailable': {
+        subject: (reference) => `Your booking request wasn’t accepted (${reference})`,
+        heading: 'Your request wasn’t accepted',
+        body: (listing) =>
+          `“${listing}” no longer takes bookings, so your request couldn’t be accepted.`,
+        action: 'See your request',
+        note: 'You haven’t been charged. The hold on your card is released, though it can take a few days to disappear from your card or bank statement. You can search for another space on Parkfairy.',
+      },
+      'booking-request-expired': {
+        subject: (reference) => `Your booking request expired (${reference})`,
+        heading: 'Your request expired',
+        body: (listing) => `The owner of “${listing}” didn’t answer your request in time.`,
+        action: 'See your request',
+        note: 'You haven’t been charged. The hold on your card is released, though it can take a few days to disappear from your card or bank statement. You can search for another space on Parkfairy.',
+      },
+      'booking-requested': {
+        subject: (_reference, listing) => `Booking request for “${listing}”`,
+        heading: 'A driver asks to book',
+        body: (listing) =>
+          `A driver has asked for a space at “${listing}”. Answer by the time shown below, or the request expires.`,
+        action: 'Answer the request',
+        note: 'The driver’s name and number plate are on the bookings page. If you accept, the driver is charged and the booking is confirmed; if not, nothing is charged.',
+      },
       'booking-received': {
         subject: (_reference, listing) => `New booking for “${listing}”`,
         heading: 'You have a new booking',
@@ -404,6 +520,24 @@ function stayRange(locale: OwnerEmailLocale, { start, end, timeZone }: BookingEm
   }).formatRange(new Date(start), new Date(end));
 }
 
+/** One moment, in the site's own formats, on the listing's clock. */
+function momentIn(locale: OwnerEmailLocale, at: string, timeZone: string) {
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone,
+    ...(locale === 'el'
+      ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+      : { hour: 'numeric', minute: '2-digit' }),
+  }).format(new Date(at));
+}
+
+const isReason = (
+  reason: string | undefined,
+  copy: DeclineReasonCopy,
+): reason is keyof DeclineReasonCopy => reason !== undefined && Object.hasOwn(copy, reason);
+
 const moneyIn = (locale: OwnerEmailLocale, amountMinor: number, currency: string) =>
   new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amountMinor / 100);
 
@@ -424,6 +558,9 @@ const DRIVER_KINDS = new Set<BookingEmailKind>([
   'booking-starting-soon',
   'booking-ending-soon',
   'booking-space-occupied',
+  'booking-request-sent',
+  'booking-request-declined',
+  'booking-request-expired',
 ]);
 
 export function renderBookingEmail({
@@ -446,7 +583,9 @@ export function renderBookingEmail({
           ? booking.occupiedOutcome === 'refunded'
             ? 'booking-space-refunded'
             : 'booking-space-moved'
-          : kind;
+          : kind === 'booking-request-declined' && booking.declineReason === 'listing_unavailable'
+            ? 'booking-request-unavailable'
+            : kind;
   const copy = catalog.kinds[variant];
   const listing = listingName || catalog.unnamed;
   const forDriver = DRIVER_KINDS.has(kind);
@@ -473,6 +612,13 @@ export function renderBookingEmail({
     { label: labels.when, value: stayRange(locale, booking) },
     { label: labels.reference, value: booking.reference },
     { label: labels.total, value: moneyIn(locale, booking.totalMinor, booking.currency) },
+    // A request still to answer says by when (5A.8); a declined one, why.
+    ...((kind === 'booking-request-sent' || kind === 'booking-requested') && booking.answerBy
+      ? [{ label: labels.answerBy, value: momentIn(locale, booking.answerBy, booking.timeZone) }]
+      : []),
+    ...(kind === 'booking-request-declined' && isReason(booking.declineReason, catalog.reasons)
+      ? [{ label: labels.reason, value: catalog.reasons[booking.declineReason] }]
+      : []),
     ...(forDriver && booking.refundMinor !== undefined
       ? [{ label: labels.refund, value: moneyIn(locale, booking.refundMinor, booking.currency) }]
       : []),

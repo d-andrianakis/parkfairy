@@ -21,6 +21,10 @@
       "types": "./dist/plates.d.ts",
       "default": "./dist/plates.js"
     },
+    "./request-rules": {
+      "types": "./dist/request-rules.d.ts",
+      "default": "./dist/request-rules.js"
+    },
     "./greek-runs": {
       "types": "./dist/greek-runs.d.ts",
       "default": "./dist/greek-runs.js"

@@ -26,7 +26,16 @@ const FOCUS_TARGET =
  * press agrees to that. Done, the page comes back cancelled with its own notice. "Keep it" puts the
  * focus back on the first button.
  */
-export function CancelBooking({ id, refund: shown }: { id: string; refund: Refund }) {
+export function CancelBooking({
+  id,
+  refund: shown,
+  withdraw = false,
+}: {
+  id: string;
+  refund: Refund;
+  /** A request still waiting (5A.8): withdrawing it, with nothing to refund (only a hold to let go). */
+  withdraw?: boolean;
+}) {
   const t = useTranslations('Booking');
   const format = useFormatter();
   const bookingError = useBookingError();
@@ -54,7 +63,11 @@ export function CancelBooking({ id, refund: shown }: { id: string; refund: Refun
     setSaving(true);
     setFailure(null);
     const outcome = await attempt(() =>
-      cancelMyBooking({ path: { id }, body: { expectedRefundMinor: refund.amountMinor } }),
+      cancelMyBooking({
+        path: { id },
+        // A withdrawal says it is one: accepted meanwhile, it is refused, never a cancellation.
+        body: withdraw ? { withdraw: true } : { expectedRefundMinor: refund.amountMinor },
+      }),
     );
     if (outcome.ok) {
       router.replace(`/bookings/${id}?done=cancelled`);
@@ -81,7 +94,7 @@ export function CancelBooking({ id, refund: shown }: { id: string; refund: Refun
           className={WRAPPING_BUTTON}
           onClick={() => setAsking(true)}
         >
-          {t('cancel')}
+          {t(withdraw ? 'withdraw' : 'cancel')}
         </Button>
       </div>
     );
@@ -90,11 +103,13 @@ export function CancelBooking({ id, refund: shown }: { id: string; refund: Refun
     <div className="grid gap-3">
       <FormError message={failure} />
       <p ref={question} tabIndex={-1} className={FOCUS_TARGET}>
-        {refund.amountMinor < shown.amountMinor
-          ? t('refundChanged', { refund: amount })
-          : refund.amountMinor > 0
-            ? t('cancelQuestion', { refund: amount })
-            : t('cancelQuestionNoRefund')}
+        {withdraw
+          ? t('withdrawQuestion')
+          : refund.amountMinor < shown.amountMinor
+            ? t('refundChanged', { refund: amount })
+            : refund.amountMinor > 0
+              ? t('cancelQuestion', { refund: amount })
+              : t('cancelQuestionNoRefund')}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -104,7 +119,13 @@ export function CancelBooking({ id, refund: shown }: { id: string; refund: Refun
           aria-disabled={saving || undefined}
           onClick={() => void cancel()}
         >
-          {saving ? t('cancelling') : t('cancelConfirm')}
+          {withdraw
+            ? saving
+              ? t('withdrawing')
+              : t('withdrawConfirm')
+            : saving
+              ? t('cancelling')
+              : t('cancelConfirm')}
         </Button>
         <Button
           type="button"
@@ -115,7 +136,7 @@ export function CancelBooking({ id, refund: shown }: { id: string; refund: Refun
             setReturning(true);
           }}
         >
-          {t('cancelKeep')}
+          {t(withdraw ? 'withdrawKeep' : 'cancelKeep')}
         </Button>
       </div>
     </div>

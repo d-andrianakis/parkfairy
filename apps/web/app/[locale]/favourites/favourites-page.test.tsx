@@ -34,6 +34,7 @@ vi.mock('next-intl/server', async () => {
 
 const listing = (slug: string, name: string): ParkingListingSummary => ({
   slug,
+  bookingMode: 'instant',
   name,
   address: 'Ερμού 1, Αθήνα',
   area: 'syntagma',

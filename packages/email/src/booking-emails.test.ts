@@ -48,6 +48,8 @@ describe('renderBookingEmail', () => {
               `/${locale}/owner/bookings?status=past&listing=${booking.listingId}`
             : kind.startsWith('booking-cancelled-by') ||
                 kind === 'booking-received' ||
+                // A request to answer (5A.8): on the listing's bookings page.
+                kind === 'booking-requested' ||
                 kind === 'dispute-parkfairy-bears' ||
                 // An imported calendar over a booking (5A.7): where the owner can call one off.
                 kind === 'calendar-import-conflict'
@@ -59,6 +61,125 @@ describe('renderBookingEmail', () => {
     expect(email.html).toContain(
       `href="https://parkfairy.example${path.replaceAll('&', '&amp;')}"`,
     );
+  });
+
+  describe('request-to-book (5A.8)', () => {
+    // Answer by 11:30 on the 9th, Athens time.
+    const request = { ...booking, answerBy: '2026-12-09T09:30:00.000Z' };
+
+    it('tells the driver and the owners by when the answer comes, on the listing’s clock', () => {
+      for (const kind of ['booking-request-sent', 'booking-requested'] as const) {
+        const greek = renderBookingEmail({ ...base, booking: request, locale: 'el', kind });
+        expect(greek.text).toContain('Απάντηση έως');
+        expect(greek.text).toContain('11:30');
+        const english = renderBookingEmail({ ...base, booking: request, locale: 'en', kind });
+        expect(english.text).toContain('Answer by');
+        expect(english.text).toContain('11:30');
+      }
+    });
+
+    it('says the card was only held, and nothing is charged unless the owner accepts', () => {
+      const sent = renderBookingEmail({
+        ...base,
+        booking: request,
+        locale: 'en',
+        kind: 'booking-request-sent',
+      });
+      expect(sent.text).toContain('taken only if the owner accepts');
+      for (const kind of ['booking-request-declined', 'booking-request-expired'] as const) {
+        expect(renderBookingEmail({ ...base, locale: 'en', kind }).text).toContain(
+          'You haven’t been charged',
+        );
+        expect(renderBookingEmail({ ...base, locale: 'el', kind }).text).toContain(
+          'Δεν χρεωθήκατε',
+        );
+      }
+    });
+
+    it('gives the driver the owner’s reason from the set list, in either language (#96)', () => {
+      const declined = (locale: 'el' | 'en', declineReason: string) =>
+        renderBookingEmail({
+          ...base,
+          booking: { ...booking, declineReason },
+          locale,
+          kind: 'booking-request-declined',
+        }).text;
+      expect(declined('en', 'vehicle_wont_fit')).toContain('Reason');
+      expect(declined('en', 'vehicle_wont_fit')).toContain('The vehicle won’t fit the space');
+      expect(declined('el', 'space_unavailable')).toContain(
+        'Η θέση δεν είναι διαθέσιμη εκείνες τις ώρες',
+      );
+      // Nothing it doesn't know is printed: the row is left out.
+      expect(declined('en', '<b>made up</b>')).not.toContain('Reason');
+      expect(declined('en', '<b>made up</b>')).not.toContain('made up');
+    });
+
+    it('doesn’t blame the owner for a listing support took down', () => {
+      const email = renderBookingEmail({
+        ...base,
+        booking: { ...booking, declineReason: 'listing_unavailable' },
+        locale: 'en',
+        kind: 'booking-request-declined',
+        listingName: 'Hermes Garage',
+      });
+      expect(email.text).toContain('“Hermes Garage” no longer takes bookings');
+      expect(email.text).not.toContain('The owner');
+      expect(
+        renderBookingEmail({
+          ...base,
+          booking: { ...booking, declineReason: 'listing_unavailable' },
+          locale: 'el',
+          kind: 'booking-request-declined',
+        }).text,
+      ).toContain('δεν δέχεται πλέον κρατήσεις');
+    });
+
+    it('writes the deadline on a 24-hour clock in Greek, in summer time across the clock change', () => {
+      // 07:00 UTC on 28 March 2027 is 10:00 in Athens (UTC+3 from that night).
+      const summer = { ...booking, answerBy: '2027-03-28T07:00:00.000Z' };
+      const greek = renderBookingEmail({
+        ...base,
+        booking: summer,
+        locale: 'el',
+        kind: 'booking-requested',
+      });
+      expect(greek.text).toContain('Απάντηση έως (ώρα Ελλάδας)');
+      expect(greek.text).toMatch(/10:00/);
+      expect(greek.text).not.toMatch(/π\.μ\./);
+      const english = renderBookingEmail({
+        ...base,
+        booking: summer,
+        locale: 'en',
+        kind: 'booking-request-sent',
+      });
+      expect(english.text).toContain('Answer by (Greek time)');
+      expect(english.text).toContain('10:00 AM');
+    });
+
+    it('has a reason for every way a request can end unbooked', () => {
+      for (const locale of OWNER_EMAIL_LOCALES) {
+        expect(Object.keys(BOOKING_EMAIL_COPY[locale].reasons).sort()).toEqual([
+          'listing_unavailable',
+          'no_answer',
+          'other',
+          'space_unavailable',
+          'vehicle_wont_fit',
+        ]);
+      }
+    });
+
+    it('sends the owners to answer it, with no driver named', () => {
+      const email = renderBookingEmail({
+        ...base,
+        booking: request,
+        locale: 'en',
+        kind: 'booking-requested',
+        listingName: 'Hermes Garage',
+      });
+      expect(email.subject).toBe('Booking request for “Hermes Garage”');
+      expect(email.text).toContain('Answer the request');
+      expect(email.text).toContain('driver is charged and the booking is confirmed');
+    });
   });
 
   describe('someone is in my space (5A.4)', () => {

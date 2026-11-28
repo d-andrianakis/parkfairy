@@ -25,6 +25,8 @@ import {
   type PaymentStatus,
   REFUND_STATUSES,
   type RefundStatus,
+  REQUEST_END_REASONS,
+  type RequestEndReason,
   SUPPORTED_LOCALES,
   TRANSFER_STATUSES,
   type TransferStatus,
@@ -113,6 +115,20 @@ export const bookings = pgTable(
     holdExpiresAt: instant('hold_expires_at').notNull(),
     /** Times the driver kept the hold for another HOLD_MINUTES (WCAG 2.2.1), up to the limit. */
     holdExtensions: smallint('hold_extensions').notNull().default(0),
+    /**
+     * Held on a request listing (5A.8): paid by a card authorisation, and booked only when the
+     * listing's owners accept. Kept from the hold, so a later switch of the listing never changes
+     * how a booking under way is settled. While `requested`, `hold_expires_at` is the deadline for
+     * the answer.
+     */
+    isRequest: boolean('is_request').notNull().default(false),
+    /** When an owner, co-owner or manager accepted or declined it, and who (#95). */
+    answeredAt: instant('answered_at'),
+    answeredByUserId: uuid('answered_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    /** Why a request ended unbooked (#96): the owner's reason, no answer in time, or support's. */
+    declineReason: text('decline_reason').$type<RequestEndReason>(),
     totalMinor: integer('total_minor').notNull(),
     currency: char('currency', { length: 3 }).notNull(),
     cancellationPolicy: text('cancellation_policy').$type<CancellationPolicy>().notNull(),
@@ -251,6 +267,18 @@ export const bookings = pgTable(
     uniqueIndex('bookings_one_hold_per_user_idx')
       .on(t.userId)
       .where(sql`${t.status} = 'held'`),
+    // Requests waiting for their owners (5A.8): each listing's, the one due soonest first, and the
+    // worker's sweep of those nobody answered in time.
+    index('bookings_requests_open_idx')
+      .on(t.locationId, t.holdExpiresAt)
+      .where(sql`${t.status} = 'requested'`),
+    index('bookings_request_expiry_idx')
+      .on(t.holdExpiresAt)
+      .where(sql`${t.status} = 'requested'`),
+    // Deleting an account that answered requests sets this null: without it, a scan per account.
+    index('bookings_answered_by_user_idx')
+      .on(t.answeredByUserId)
+      .where(sql`${t.answeredByUserId} is not null`),
     // The worker's sweep of holds that ran out.
     index('bookings_hold_expiry_idx')
       .on(t.holdExpiresAt)
@@ -272,10 +300,13 @@ export const bookings = pgTable(
       .where(
         sql`${t.paymentStatus} = 'succeeded' and ${t.status} in ('confirmed', 'cancelled') and (${t.transferStatus} is null or ${t.transferStatus} = 'sending') and (${t.refundMinor} is null or ${t.refundMinor} < ${t.totalMinor})`,
       ),
-    // …and PaymentIntents of holds that lapsed unpaid, to call off.
+    // …and PaymentIntents of holds that lapsed unpaid, and of requests that ended unbooked with the
+    // card still authorised (5A.8), to call off.
     index('bookings_lapsed_payments_idx')
       .on(t.updatedAt)
-      .where(sql`${t.paymentStatus} = 'pending' and ${t.status} in ('expired', 'released')`),
+      .where(
+        sql`${t.paymentStatus} in ('pending', 'authorized') and ${t.status} in ('expired', 'released', 'declined')`,
+      ),
     // And its deletion of holds that never became bookings, a week on.
     // Holds a payment was asked for are kept (Phase 4), so they stay out of it too.
     index('bookings_stale_holds_idx')
@@ -343,6 +374,13 @@ export const bookings = pgTable(
       sql`case when ${t.occupiedReportedAt} is null then ${t.occupiedOutcome} is null and ${t.occupiedFromSpaceLabel} is null else ${t.occupiedOutcome} is not null and ${t.occupiedOutcome} in (${sqlList(OCCUPIED_OUTCOMES)}) and ${t.occupiedFromSpaceLabel} is not null and (${t.occupiedOutcome} = 'moved' or ${t.status} = 'cancelled') end`,
     ),
     check('bookings_money_attempts_check', sql`${t.moneyAttempts} >= 0`),
+    // A request (5A.8): only a request waits or is declined, a declined one says why (and only it
+    // does), one waiting has the car it is for, an extension is never one, and who answered comes
+    // with when.
+    check(
+      'bookings_request_check',
+      sql`(${t.status} not in ('requested', 'declined') or ${t.isRequest}) and (${t.status} = 'declined') = (${t.declineReason} is not null) and (${t.declineReason} is null or ${t.declineReason} in (${sqlList(REQUEST_END_REASONS)})) and (${t.status} <> 'requested' or ${t.vehiclePlate} is not null) and (${t.continuesBookingId} is null or not ${t.isRequest}) and (${t.answeredByUserId} is null or ${t.answeredAt} is not null)`,
+    ),
     // A payment's state and its PaymentIntent come together.
     check(
       'bookings_payment_check',

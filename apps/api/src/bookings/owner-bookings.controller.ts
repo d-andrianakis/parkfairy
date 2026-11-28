@@ -17,6 +17,9 @@ import type { AuthUser } from '@parkfairy/auth';
 import {
   ErrorResponseSchema,
   OverstayReportInputSchema,
+  OwnerBookingDeclineInputSchema,
+  type OwnerBookingRequests,
+  OwnerBookingRequestsSchema,
   OwnerBookingsQuerySchema,
   type OwnerListingBookings,
   OwnerListingBookingsSchema,
@@ -34,6 +37,8 @@ import { OverstaysService } from './overstays.service.js';
 
 /** Calling bookings off, per account: closing a busy day takes many, a script's loop takes more. */
 const CANCEL_LIMIT = { default: { limit: 60, ttl: 60_000 } };
+/** Answering requests (5A.8): each accept is a charge at Stripe; a person's pace, per account. */
+const ANSWER_LIMIT = { default: { limit: 60, ttl: 60_000 } };
 /** Reporting a car left past its stay: a person's pace, per account. */
 const REPORT_LIMIT = { default: { limit: 30, ttl: 60_000 } };
 
@@ -84,6 +89,61 @@ export class OwnerBookingsController {
     @Param('bookingId') bookingId: string,
   ): Promise<void> {
     return this.bookings.cancelForOwner(user.id, id, bookingId);
+  }
+
+  /** The requests waiting for an answer (5A.8), the one due soonest first. */
+  @Get(':id/requests')
+  @ApiOkResponse({ schema: schemaRef(OwnerBookingRequestsSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  getListingRequests(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ): Promise<OwnerBookingRequests> {
+    return this.bookings.listingRequests(user.id, id);
+  }
+
+  /**
+   * Accepts a request (5A.8): the driver's card is charged and the booking confirmed.
+   * `REQUEST_NOT_OPEN` once it was answered, withdrawn or lapsed; `LISTING_CLOSED` or `SPACE_TAKEN`
+   * when it can't be booked any more (decline it instead).
+   */
+  @Post(':id/requests/:bookingId/accept')
+  @Throttle(ANSWER_LIMIT)
+  @UseGuards(AccountThrottlerGuard)
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiConflictResponse({ schema: schemaRef(ErrorResponseSchema) })
+  acceptRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('bookingId') bookingId: string,
+  ): Promise<void> {
+    return this.bookings.acceptRequest(user.id, id, bookingId);
+  }
+
+  /** Declines a request with one of the set reasons (#96): nothing is charged. */
+  @Post(':id/requests/:bookingId/decline')
+  @Throttle(ANSWER_LIMIT)
+  @UseGuards(AccountThrottlerGuard)
+  @HttpCode(204)
+  @ApiBody({ schema: schemaRef(OwnerBookingDeclineInputSchema) })
+  @ApiNoContentResponse()
+  @ApiBadRequestResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiConflictResponse({ schema: schemaRef(ErrorResponseSchema) })
+  declineRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('bookingId') bookingId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.bookings.declineRequest(
+      user.id,
+      id,
+      bookingId,
+      parseOrThrow(OwnerBookingDeclineInputSchema, body),
+    );
   }
 
   /**

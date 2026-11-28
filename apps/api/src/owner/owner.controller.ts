@@ -45,6 +45,9 @@ import {
   ListingProofPatchSchema,
   ListingSpacesInputSchema,
   ListingSubmitInputSchema,
+  type OwnerBookingMode,
+  OwnerBookingModeInputSchema,
+  OwnerBookingModeSchema,
   type OwnerHoursCopy,
   OwnerHoursCopySchema,
   type OwnerHoursExceptions,
@@ -314,6 +317,24 @@ export class OwnerController {
       user.id,
       id,
       parseOrThrow(ListingHoursExceptionsCopyInputSchema, body),
+    );
+  }
+
+  /** Instant booking or request-to-book (5A.8, #94): owners and co-owners, at any status. */
+  @Put('listings/:id/booking-mode')
+  @ApiBody({ schema: schemaRef(OwnerBookingModeInputSchema) })
+  @ApiOkResponse({ schema: schemaRef(OwnerBookingModeSchema) })
+  @ApiBadRequestResponse({ schema: schemaRef(ErrorResponseSchema) })
+  @ApiNotFoundResponse({ schema: schemaRef(ErrorResponseSchema) })
+  saveListingBookingMode(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<OwnerBookingMode> {
+    return this.listings.setBookingMode(
+      user.id,
+      id,
+      parseOrThrow(OwnerBookingModeInputSchema, body),
     );
   }
 

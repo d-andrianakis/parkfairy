@@ -1,4 +1,5 @@
-import { OCCUPIED_REPORT_MINUTES } from '@parkfairy/contracts';
+import { type Booking, OCCUPIED_REPORT_MINUTES } from '@parkfairy/contracts';
+import { REQUEST_ANSWER_HOURS } from '@parkfairy/contracts/request-rules';
 import { HOLD_MINUTES } from '@parkfairy/contracts/validation';
 import { Alert, AlertDescription } from '@parkfairy/ui/components/alert';
 import { Badge } from '@parkfairy/ui/components/badge';
@@ -22,7 +23,7 @@ import { ClientMessages } from '@/components/client-messages';
 import { FocusHeading } from '@/components/focus-heading';
 import { placeTag } from '@/components/parking/place-words';
 import { CLIENT_NAMESPACES } from '@/i18n/client-namespaces';
-import { timeOptions } from '@/i18n/formats';
+import { stayOptions, timeOptions } from '@/i18n/formats';
 import { getPathname, Link } from '@/i18n/navigation';
 import { localeFromParams } from '@/i18n/params';
 import { listingStayHref } from '@/lib/booking-links';
@@ -41,7 +42,14 @@ export async function generateMetadata({ params }: BookingPageProps): Promise<Me
   const t = await getTranslations({ locale: await localeFromParams(params), namespace: 'Booking' });
   // The same request as the page's: `loadBooking` is cached for the render.
   const booking = await loadBooking((await params).id);
-  return { title: typeof booking === 'object' ? t(`title.${booking.status}`) : t('metaTitle') };
+  return {
+    title: typeof booking === 'object' ? t(`title.${pageStateOf(booking)}`) : t('metaTitle'),
+  };
+}
+
+/** A request the driver withdrew (5A.8) is a released hold to the API, and its own thing here. */
+function pageStateOf(booking: Booking) {
+  return booking.request && booking.status === 'released' ? ('withdrawn' as const) : booking.status;
 }
 
 /**
@@ -96,22 +104,28 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
         })
     : null;
   const occupiedInNotice = done === 'occupied' && booking.occupied !== null;
+  const withdrawn = pageStateOf(booking) === 'withdrawn';
   const notice =
     (done === 'confirmed' || done === 'paid') && booking.status === 'confirmed'
       ? { heading: t('confirmed'), lead: t('confirmedLead') }
-      : done === 'cancelled' && booking.status === 'cancelled'
-        ? { heading: t('cancelledNotice'), lead: null }
-        : // Just reported a car in the space: what was done, said once and focused (5A.4).
-          done === 'occupied' && booking.occupied
-          ? {
-              heading:
-                booking.occupied.outcome === 'moved'
-                  ? t('occupiedMovedTitle')
-                  : t('occupiedRefundedTitle'),
-              // After the heading, so reading on says what happened before the facts do.
-              lead: occupiedSentence,
-            }
-          : null;
+      : // A request sent (5A.8): paid by a hold on the card, or the stand-in press.
+        (done === 'confirmed' || done === 'paid') && booking.status === 'requested'
+        ? { heading: t('requestSent'), lead: t('requestSentLead') }
+        : done === 'cancelled' && booking.status === 'cancelled'
+          ? { heading: t('cancelledNotice'), lead: null }
+          : done === 'cancelled' && withdrawn
+            ? { heading: t('withdrawnNotice'), lead: null }
+            : // Just reported a car in the space: what was done, said once and focused (5A.4).
+              done === 'occupied' && booking.occupied
+              ? {
+                  heading:
+                    booking.occupied.outcome === 'moved'
+                      ? t('occupiedMovedTitle')
+                      : t('occupiedRefundedTitle'),
+                  // After the heading, so reading on says what happened before the facts do.
+                  lead: occupiedSentence,
+                }
+              : null;
   // Paid, and the bank still deciding: whether or not the hold runs, the money is on its way. Or
   // back from the bank before Stripe's webhook: what happened is asked at once.
   const returned = done === 'paid' && booking.payment === 'pending';
@@ -123,7 +137,7 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
     ? ('refunded' as const)
     : processing
       ? ('processing' as const)
-      : booking.status;
+      : pageStateOf(booking);
   const unpaid = done === 'unpaid' && booking.payment === 'pending' && booking.status === 'held';
   // The driver's saved vehicles, for the form that asks which car (5A.2); the form works without them.
   const vehicles = pending && !ended && !refunded && !processing ? await loadVehicles() : null;
@@ -154,7 +168,13 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
         // a page whose query alone changes keeps its components, and a reused heading wouldn't
         // take the focus or say anything for the next thing done.
         <Alert
-          key={done === 'cancelled' || done === 'occupied' ? done : 'confirmed'}
+          key={
+            done === 'cancelled' || done === 'occupied'
+              ? done
+              : booking.status === 'requested'
+                ? 'requested'
+                : 'confirmed'
+          }
           role={undefined}
         >
           <CircleCheck aria-hidden />
@@ -270,6 +290,10 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
               checkout: booking.checkout,
             })}
           </p>
+          {booking.request ? (
+            // Before the card: this one is asked for, and nothing is taken unless the owners say yes.
+            <p>{t('requestHold', { checkout: booking.checkout, hours: REQUEST_ANSWER_HOURS })}</p>
+          ) : null}
           {booking.checkout === 'confirm' ? (
             <p className="text-sm text-muted-foreground">{t('noPayment')}</p>
           ) : null}
@@ -283,6 +307,7 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
               vehicles={vehicles ?? []}
               initialVehicleId={booking.vehicleId}
               initialPlate={booking.continues?.vehiclePlate ?? null}
+              request={booking.request !== null}
               payment={
                 booking.checkout === 'payment'
                   ? { publishableKey: stripePublishableKey(), amount: money(booking.total) }
@@ -296,6 +321,39 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
               checkout={booking.checkout}
             />
           </ClientMessages>
+        </div>
+      ) : null}
+
+      {booking.status === 'requested' && booking.request?.answerBy ? (
+        // Waiting for the owners (5A.8): by when, what is held, and a way to withdraw.
+        <div className="grid gap-3">
+          <p>
+            {t('requestedLead', {
+              time: format.dateTime(new Date(booking.request.answerBy), {
+                ...stayOptions(locale),
+                timeZone: booking.listing.timeZone,
+              }),
+              amount: money(booking.total),
+              checkout: booking.checkout,
+            })}
+          </p>
+          <ClientMessages namespaces={CLIENT_NAMESPACES.booking}>
+            <CancelBooking id={booking.id} refund={booking.total} withdraw />
+          </ClientMessages>
+        </div>
+      ) : null}
+
+      {booking.status === 'declined' ? (
+        <div className="grid gap-3">
+          <p>{t('declinedLead', { reason: booking.request?.declineReason ?? 'other' })}</p>
+          {booking.checkout === 'payment' ? (
+            <p className="text-sm text-muted-foreground">{t('notCharged')}</p>
+          ) : null}
+          <div>
+            <Button asChild variant="outline">
+              <Link href={again}>{t('findAnother')}</Link>
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -383,8 +441,8 @@ export default async function BookingPage({ params, searchParams }: BookingPageP
             // Back from a payment that didn't go: what replaced the page's own heading, focused.
             <FocusHeading>{t('paymentUnpaid')}</FocusHeading>
           ) : null}
-          {canceledNote}
-          <p>{t('releasedLead')}</p>
+          {withdrawn ? null : canceledNote}
+          <p>{t(withdrawn ? 'withdrawnLead' : 'releasedLead', { checkout: booking.checkout })}</p>
           <div>
             <Button asChild variant="outline">
               <Link href={again}>{t('chooseAnother')}</Link>

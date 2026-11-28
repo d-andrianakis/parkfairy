@@ -9,6 +9,7 @@ import { BookingFacts } from './booking-facts';
 
 const booking = (overrides: Partial<Booking> = {}): Booking => ({
   id: 'b0b0b0b0-0000-4000-8000-000000000001',
+  request: null,
   reference: 'K7M4-Q2ZD',
   status: 'confirmed',
   listing: {

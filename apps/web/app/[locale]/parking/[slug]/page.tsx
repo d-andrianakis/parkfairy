@@ -1,4 +1,4 @@
-import { isValidationMessage, zonedParts } from '@parkfairy/contracts';
+import { isValidationMessage, REQUEST_ANSWER_HOURS, zonedParts } from '@parkfairy/contracts';
 import { Alert, AlertDescription, AlertTitle } from '@parkfairy/ui/components/alert';
 import { Badge } from '@parkfairy/ui/components/badge';
 import { Button } from '@parkfairy/ui/components/button';
@@ -374,6 +374,13 @@ export default async function ListingPage(props: ListingPageProps) {
                   {t('longStay', { percent, days: minDays })}
                 </span>
               ))}
+              {listing.bookingMode === 'request' ? (
+                // Booked on the owners' answer (5A.8, #97): said before the driver chooses a space.
+                <span className="mt-2 block">
+                  <strong className="font-medium">{t('requestHeading')}: </strong>
+                  {t('requestNote', { hours: REQUEST_ANSWER_HOURS })}
+                </span>
+              ) : null}
               {listing.cancellationPolicy ? (
                 <span className="mt-2 block">
                   <strong className="font-medium">{t('cancellationHeading')}: </strong>

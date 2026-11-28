@@ -9,6 +9,9 @@ import type {
   AcceptListingInviteData,
   AcceptListingInviteErrors,
   AcceptListingInviteResponses,
+  AcceptRequestData,
+  AcceptRequestErrors,
+  AcceptRequestResponses,
   AddSpaceBlockData,
   AddSpaceBlockErrors,
   AddSpaceBlockResponses,
@@ -48,6 +51,9 @@ import type {
   DecideAdminDisputeData,
   DecideAdminDisputeErrors,
   DecideAdminDisputeResponses,
+  DeclineRequestData,
+  DeclineRequestErrors,
+  DeclineRequestResponses,
   DeleteListingPhotoData,
   DeleteListingPhotoErrors,
   DeleteListingPhotoResponses,
@@ -128,6 +134,9 @@ import type {
   GetListingPriceSuggestionData,
   GetListingPriceSuggestionErrors,
   GetListingPriceSuggestionResponses,
+  GetListingRequestsData,
+  GetListingRequestsErrors,
+  GetListingRequestsResponses,
   GetLivenessData,
   GetLivenessResponses,
   GetManagedListingsData,
@@ -265,6 +274,9 @@ import type {
   RetryAdminBookingRefundData,
   RetryAdminBookingRefundErrors,
   RetryAdminBookingRefundResponses,
+  SaveListingBookingModeData,
+  SaveListingBookingModeErrors,
+  SaveListingBookingModeResponses,
   SaveListingHoursData,
   SaveListingHoursErrors,
   SaveListingHoursExceptionsData,
@@ -769,6 +781,29 @@ export const copyListingHoursExceptions = <ThrowOnError extends boolean = false>
       },
     ],
     url: '/v1/owner/listings/{id}/hours-exceptions/copy',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+export const saveListingBookingMode = <ThrowOnError extends boolean = false>(
+  options: Options<SaveListingBookingModeData, ThrowOnError>,
+): RequestResult<SaveListingBookingModeResponses, SaveListingBookingModeErrors, ThrowOnError> =>
+  (options.client ?? client).put<
+    SaveListingBookingModeResponses,
+    SaveListingBookingModeErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/booking-mode',
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -1977,6 +2012,59 @@ export const cancelListingBooking = <ThrowOnError extends boolean = false>(
     ],
     url: '/v1/owner/listings/{id}/bookings/{bookingId}/cancel',
     ...options,
+  });
+
+export const getListingRequests = <ThrowOnError extends boolean = false>(
+  options: Options<GetListingRequestsData, ThrowOnError>,
+): RequestResult<GetListingRequestsResponses, GetListingRequestsErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetListingRequestsResponses,
+    GetListingRequestsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/requests',
+    ...options,
+  });
+
+export const acceptRequest = <ThrowOnError extends boolean = false>(
+  options: Options<AcceptRequestData, ThrowOnError>,
+): RequestResult<AcceptRequestResponses, AcceptRequestErrors, ThrowOnError> =>
+  (options.client ?? client).post<AcceptRequestResponses, AcceptRequestErrors, ThrowOnError>({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/requests/{bookingId}/accept',
+    ...options,
+  });
+
+export const declineRequest = <ThrowOnError extends boolean = false>(
+  options: Options<DeclineRequestData, ThrowOnError>,
+): RequestResult<DeclineRequestResponses, DeclineRequestErrors, ThrowOnError> =>
+  (options.client ?? client).post<DeclineRequestResponses, DeclineRequestErrors, ThrowOnError>({
+    security: [
+      {
+        in: 'cookie',
+        name: 'parkfairy.session_token',
+        type: 'apiKey',
+      },
+    ],
+    url: '/v1/owner/listings/{id}/requests/{bookingId}/decline',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 export const reportOverstay = <ThrowOnError extends boolean = false>(

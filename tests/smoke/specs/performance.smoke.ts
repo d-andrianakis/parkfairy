@@ -255,6 +255,26 @@ test.describe('signed in', () => {
     }
   });
 
+  test('a listing’s bookings and requests stay within the first-visit budget (5A.8)', async ({
+    page,
+  }) => {
+    const headers = { origin: WEB_URL };
+    const created = await page.request.post('/api/v1/owner/listings', { headers });
+    expect(created.status()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    try {
+      // Taking requests, so the requests section and the mode's form are both there to weigh.
+      const mode = await page.request.put(`/api/v1/owner/listings/${id}/booking-mode`, {
+        headers,
+        data: { mode: 'request' },
+      });
+      expect(mode.status()).toBe(200);
+      await expectWithinBudget(page, `/en/owner/listings/${id}/bookings`);
+    } finally {
+      await page.request.delete(`/api/v1/owner/listings/${id}`, { headers });
+    }
+  });
+
   test('space calendars stay within the first-visit budget (5A.7)', async ({ page }) => {
     const headers = { origin: WEB_URL };
     const created = await page.request.post('/api/v1/owner/listings', { headers });
