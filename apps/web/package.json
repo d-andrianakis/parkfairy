@@ -24,7 +24,7 @@
     "@stripe/react-stripe-js": "7.1.0",
     "@stripe/stripe-js": "10.3.0",
     "@tanstack/react-query": "5.108.2",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.29",
     "ioredis": "6.0.0",
     "lucide-react": "1.77.0",
     "mapbox-gl": "3.35.2",
